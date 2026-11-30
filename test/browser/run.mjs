@@ -195,6 +195,27 @@ try {
     await p.close();
   }
 
+  // 7. A frame that throws stops the main loop without Emscripten's abort(),
+  //    which is how a failed check inside the renderer ends it. Nobody was told.
+  {
+    const p = await browser.newPage({ viewport: { width: 512, height: 512 } });
+    await p.goto(base);
+    await p.waitForFunction(() => window.viroReady === true, null, { timeout: 30000 });
+    await p.evaluate(() => window.viroChecks.throwOutsideFrame());
+    await p.waitForTimeout(300);
+    check((await p.evaluate(() => window.viroChecks.aborts())).length === 0,
+      "an error thrown by the page outside a frame is not an abort");
+    await p.evaluate(() => window.viroChecks.throwOnHover());
+    await p.mouse.move(256, 512 * 0.34);
+    await p.waitForTimeout(500);
+    const thrown = await p.evaluate(() => window.viroChecks.aborts());
+    check(thrown.length === 1 && thrown[0] === "thrown inside a frame",
+      "a frame that throws calls onAbort once with the error's message", JSON.stringify(thrown));
+    check((await p.evaluate(() => window.viroChecks.abortedWith())) === "thrown inside a frame",
+      "renderer.abortedWith is set after a frame throws");
+    await p.close();
+  }
+
   if (failed) console.log(logs.slice(-20).join("\n"));
 } finally {
   await browser.close();

@@ -100,6 +100,19 @@ window.viroChecks.arPose = (state, yawDeg) => {
   const a = (yawDeg * Math.PI) / 180;
   scene.arSetPose(0, Math.sin(a / 2), 0, Math.cos(a / 2), 0, 0, 0, state);
 };
+// A handler that throws from inside a frame: hover is found by the frame's
+// hit test, so its callback runs there. Stands in for a trap in the frame
+// loop, which leaves the glue the same way. Move the mouse onto the box after.
+window.viroChecks.throwOnHover = () => {
+  renderer.setNodeEventHandlers(target.node, {
+    onHover: () => { throw new Error("thrown inside a frame"); },
+  });
+  scene.setNodeEventEnabled(target.node, ViroEventAction.Hover, true);
+};
+// The page's own error, outside any frame: not the renderer's.
+window.viroChecks.throwOutsideFrame = () => {
+  setTimeout(() => { throw new Error("thrown by the page"); }, 0);
+};
 window.viroReady = true;
 </script>
 </body>

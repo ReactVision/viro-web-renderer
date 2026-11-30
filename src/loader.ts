@@ -42,6 +42,9 @@ export interface LoadOptions {
   importGlue?: () => Promise<{ default?: ViroWebModuleFactory } | ViroWebModuleFactory>;
   /** Handed to the runtime as Module.onAbort; see ViroWebRendererOptions.onAbort. */
   onAbort?: (what: unknown) => void;
+  /** Handed to the runtime as Module.preMainLoop and Module.postMainLoop. */
+  preMainLoop?: () => void;
+  postMainLoop?: () => void;
 }
 
 export async function loadViroWebModule(
@@ -73,6 +76,8 @@ export async function loadViroWebModule(
   (moduleArg as { locateFile?: LocateFile }).locateFile =
     opts.locateFile ?? ((path: string) => base + path);
   if (opts.onAbort) moduleArg.onAbort = opts.onAbort;
+  if (opts.preMainLoop) moduleArg.preMainLoop = opts.preMainLoop;
+  if (opts.postMainLoop) moduleArg.postMainLoop = opts.postMainLoop;
 
   return factory(moduleArg);
 }

@@ -117,6 +117,7 @@ export class ViroWebRenderer {
   private contextLost = false;
   private readonly contextListeners = new Set<ViroContextListener>();
   private detachContext?: () => void;
+  private detachFrameWatch?: () => void;
 
   private constructor(
     private readonly module: ViroWebModule,
@@ -398,11 +399,20 @@ export class ViroWebRenderer {
     // The runtime can abort before there is a renderer to tell (during init);
     // create() then rejects on its own and there is no one else to notify.
     let renderer: ViroWebRenderer | undefined;
+    // Set while a frame runs. A frame that throws skips the post hook and
+    // leaves it set; see attachFrameWatch.
+    const frame = { open: false };
     const module = await loadViroWebModule(canvas, {
       locateFile: options.locateFile,
       baseUrl: options.assetBaseUrl,
       importGlue: options.importGlue,
       onAbort: (what) => renderer?.handleAbort(what),
+      preMainLoop: () => {
+        frame.open = true;
+      },
+      postMainLoop: () => {
+        frame.open = false;
+      },
     });
     // Without a context virocore's scene constructor aborts, which reached the
     // caller as a bare RuntimeError "unreachable" with the reason only in the log.
@@ -430,6 +440,7 @@ export class ViroWebRenderer {
     }
     renderer.attachInput();
     renderer.attachContextLoss();
+    renderer.attachFrameWatch(frame);
     return renderer;
   }
 
@@ -600,6 +611,8 @@ export class ViroWebRenderer {
     this.detachInput = undefined;
     this.detachContext?.();
     this.detachContext = undefined;
+    this.detachFrameWatch?.();
+    this.detachFrameWatch = undefined;
     this.contextListeners.clear();
     for (const resolve of this.modelLoadResolvers.values()) resolve(false);
     this.modelLoadResolvers.clear();
@@ -648,6 +661,32 @@ export class ViroWebRenderer {
   }
 
   /**
+   * Reports a frame that threw as an abort. The glue rethrows the error out of
+   * its requestAnimationFrame callback and schedules no further frame, so the
+   * renderer is dead, but Module.onAbort only hears of Emscripten's own
+   * abort(): a virocore pabort compiles to a bare `unreachable` trap and never
+   * calls it.
+   *
+   * The page's error event carries no module, so the frame flag says whose
+   * frame it was. The check waits a microtask because an error event can also
+   * be dispatched synchronously in the middle of a healthy frame (reportError
+   * from a host callback), and that frame clears the flag before it returns.
+   */
+  private attachFrameWatch(frame: { open: boolean }): void {
+    const onError = (e: ErrorEvent) => {
+      if (!frame.open) return;
+      const thrown: unknown = e.error ?? e.message;
+      queueMicrotask(() => {
+        if (!frame.open) return;
+        frame.open = false;
+        this.handleAbort(thrown, thrown);
+      });
+    };
+    globalThis.addEventListener("error", onError);
+    this.detachFrameWatch = () => globalThis.removeEventListener("error", onError);
+  }
+
+  /**
    * Set once the WASM runtime has aborted (see ViroWebRendererOptions.onAbort).
    * A renderer in that state cannot recover; a new one has to be created.
    */
@@ -670,12 +709,12 @@ export class ViroWebRenderer {
     };
   }
 
-  private handleAbort(what: unknown): void {
+  private handleAbort(what: unknown, cause?: unknown): void {
     if (this.abortError) return;
     // Emscripten passes "OOM" for a heap that could not grow and nothing at all
     // for most other aborts, a failed allocation past MAXIMUM_MEMORY included.
     const reason = (what instanceof Error ? what.message : String(what ?? "")) || "unknown";
-    this.abortError = new ViroRendererAbortError(reason);
+    this.abortError = new ViroRendererAbortError(reason, cause);
     // Nothing in flight can finish: the loader that would call back is gone.
     for (const resolve of this.modelLoadResolvers.values()) resolve(false);
     this.modelLoadResolvers.clear();

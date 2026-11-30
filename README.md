@@ -91,7 +91,7 @@ s.addChildNode(s.getRootNode(), node);
   - `options.canvas` — `HTMLCanvasElement | string` (element or CSS selector)
   - `options.width?`, `options.height?` — backing-store size in device pixels (defaults to CSS size × `devicePixelRatio`)
   - `options.locateFile?`, `options.assetBaseUrl?`, `options.importGlue?` — where the WASM assets are; see [Bundler integration](#bundler-integration)
-  - `options.onAbort?` — called once with a `ViroRendererAbortError` if the WASM runtime aborts (out of memory, most often). Terminal for that renderer
+  - `options.onAbort?` — called once with a `ViroRendererAbortError` if the WASM runtime aborts (out of memory, most often) or a frame throws (a failed check inside the renderer, as `RuntimeError: unreachable`). Terminal for that renderer
 - `renderer.scene` — `ViroSceneApi`, the handle-based scene graph
 - `renderer.resize(width?, height?)` — resize the viewport
 - `renderer.canvasSize` — backing-store size in device pixels
@@ -307,7 +307,7 @@ python3 -m http.server 8080
 # open http://localhost:8080/example/
 ```
 
-`npm test` runs three suites. `test/hitTest.test.mjs` round-trips a point through the projection and back out through `hitTest`, which is the property that broke when the renderer started using real camera intrinsics. `test/session.test.mjs` covers `ViroArSession`. `test/package.test.mjs` checks the tarball's invariants: the public exports load, the glue is an ES module, and every binding `types.ts` declares exists in the shipped binary. `npm run test:browser` runs the checks that need a real Chrome (taps, the heap, the abort, source textures, dropout holding).
+`npm test` runs three suites. `test/hitTest.test.mjs` round-trips a point through the projection and back out through `hitTest`, which is the property that broke when the renderer started using real camera intrinsics. `test/session.test.mjs` covers `ViroArSession`. `test/package.test.mjs` checks the tarball's invariants: the public exports load, the glue is an ES module, and every binding `types.ts` declares exists in the shipped binary. `npm run test:browser` runs the checks that need a real Chrome (taps, the heap, the abort, a frame that throws, source textures, dropout holding).
 
 ## Licensing
 

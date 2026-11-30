@@ -441,6 +441,10 @@ export interface ViroWebModule {
   // Called by the Emscripten runtime when it aborts (an allocation past
   // MAXIMUM_MEMORY, a failed assertion). The module is unusable afterwards.
   onAbort?: (what: unknown) => void;
+  // Run by the glue's main loop around every frame. The post hook is skipped
+  // when the frame throws.
+  preMainLoop?: () => boolean | void;
+  postMainLoop?: () => void;
   // Emscripten runtime internals (locateFile, HEAPU8, etc.) are not typed here.
   [key: string]: unknown;
 }
@@ -479,6 +483,12 @@ export interface ViroWebRendererOptions {
    * was. Nothing else reports it, because the abort surfaces as a rejection a
    * caller usually catches (a model load) rather than as an uncaught error, so
    * this is where a host shows a reload prompt or sends it to error tracking.
+   *
+   * Also called when a frame throws, which stops the main loop the same way.
+   * A failed check inside the renderer does that: it reaches the page as an
+   * uncaught `RuntimeError: unreachable` (the `reason` here) with the check's
+   * file and line only in the console, and can come frames after the model
+   * load that caused it resolved `true`.
    */
   onAbort?: (error: ViroRendererAbortError) => void;
 }
@@ -487,10 +497,13 @@ export interface ViroWebRendererOptions {
 export class ViroRendererAbortError extends Error {
   /** The runtime's own reason, e.g. "OOM". */
   readonly reason: string;
-  constructor(reason: string) {
+  /** The error that stopped the frame loop, when that is how it ended. */
+  readonly cause?: unknown;
+  constructor(reason: string, cause?: unknown) {
     super(`Viro web renderer aborted: ${reason}`);
     this.name = "ViroRendererAbortError";
     this.reason = reason;
+    if (cause !== undefined) this.cause = cause;
   }
 }
 
