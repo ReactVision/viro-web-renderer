@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **A frame that throws is reported as an abort.** `onAbort`, `addAbortListener()` and `abortedWith` now also fire when the frame loop stops on an error, with the error's message as `reason` and the error itself as `cause`. A failed check inside the renderer ends that way: it reaches the page as an uncaught `RuntimeError: unreachable`, the loop schedules no further frame, and Emscripten's `onAbort` is never called, so a host listening for aborts heard nothing and the canvas froze. It can come frames after the `loadModel` that caused it resolved `true`. Model loads in flight settle as failed, as on any abort.
+
 ## 1.4.0
 
 Needs the virocore web build of 3.3.0 and the tinyvio engine of the same date; both ship in this package. Each new wrapper checks for its export and answers `false`, nothing or the old behaviour on an older binary; nothing existing changes shape.
