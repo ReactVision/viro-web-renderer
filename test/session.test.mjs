@@ -21,13 +21,14 @@ function ok(name, fn) {
 }
 
 function fakeSession(opts = {}) {
-  const calls = { poses: [], statuses: [], visibility: [], sourceUploads: 0, rgbaUploads: 0 };
+  const calls = { poses: [], statuses: [], visibility: [], sourceUploads: 0, rgbaUploads: 0, planeUploads: 0, planesWork: true };
   const sceneApi = new Proxy(
     {
       arSetPose: (...a) => calls.poses.push({ q: a.slice(0, 4), p: a.slice(4, 7), state: a[7] }),
       getRootNode: () => 1,
       setNodeVisible: (node, visible) => calls.visibility.push(visible),
       updateTextureFromSource: () => { calls.sourceUploads++; return true; },
+      updateTextureFromPlanes: () => { calls.planeUploads++; return calls.planesWork; },
       createTextureRGBA: () => { calls.rgbaUploads++; return 7; },
     },
     { get: (t, k) => t[k] ?? (() => 0) },
@@ -124,6 +125,20 @@ ok("the feed is drawn from the source texture when there is one", () => {
   without.step(SlamStatus.Running, PoseConfidence.Full);
   assert.equal(without.calls.sourceUploads, 0);
   assert.equal(without.calls.rgbaUploads, 1);
+});
+
+ok("the feed is filled from the frame's planes until that fails once", () => {
+  const { s, calls } = fakeSession({ poseSmoothing: false });
+  s.bgTexture = 5;
+  s.bgFromSource = true;
+  s.lumaCopy = new Uint8Array(24);
+  const planes = { width: 4, height: 4, nv12: true, layout: [{ offset: 0, stride: 4 }, { offset: 16, stride: 4 }], fullRange: true, matrix: 0 };
+  const track = () => s.track(new Uint8Array(16), 4, 4, 0, null, {}, planes);
+  track();
+  assert.deepEqual([calls.planeUploads, calls.sourceUploads, s.planeUploads], [1, 0, true]);
+  calls.planesWork = false;
+  track();
+  assert.deepEqual([calls.planeUploads, calls.sourceUploads, s.planeUploads], [2, 1, false]);
 });
 
 ok("PoseFilter smooths jitter at rest", () => {

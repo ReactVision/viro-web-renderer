@@ -254,6 +254,21 @@ export interface ViroWebModule {
   // with no readback and no copy through the heap. Absent from builds before it.
   viroCreateSourceTexture?(sRGB: boolean): number;
   viroUpdateTextureFromSource?(texture: number, source: TexImageSource): boolean;
+  viroUpdateTextureFromYuv?(
+    texture: number,
+    data: Uint8Array,
+    width: number,
+    height: number,
+    nv12: boolean,
+    yOffset: number,
+    yStride: number,
+    uOffset: number,
+    uStride: number,
+    vOffset: number,
+    vStride: number,
+    fullRange: boolean,
+    matrix: number,
+  ): boolean;
   // Cube texture from six RGBA8 faces (+X,-X,+Y,-Y,+Z,-Z). For skyboxes.
   viroCreateTextureCubeRGBA(
     px: Uint8Array | number[],

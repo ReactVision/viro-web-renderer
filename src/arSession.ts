@@ -18,7 +18,7 @@
  */
 
 import { loadBundledSlam, slamLocateFileFor } from "./slamLoader.js";
-import type { ViroSceneApi } from "./sceneApi.js";
+import type { ViroSceneApi, ViroYuvPlanes } from "./sceneApi.js";
 import { ViroTrackingState } from "./sceneApi.js";
 import { PoseFilter, type PoseFilterOptions } from "./poseFilter.js";
 
@@ -159,6 +159,23 @@ export enum SlamStatus {
 
 // VideoFrame formats whose first plane is 8-bit luma.
 const LUMA_FORMATS = new Set(["I420", "I420A", "I422", "I422A", "I444", "I444A", "NV12"]);
+
+const MATRIX_INDEX: Record<string, number> = { bt470bg: 0, smpte170m: 0, bt709: 1, "bt2020-ncl": 2 };
+const SDR_TRANSFERS = new Set<string>(["bt709", "smpte170m", "iec61966-2-1"]);
+
+/** The frame's planes as updateTextureFromPlanes takes them, or null for a format it does not. */
+function yuvPlanes(frame: VideoFrame, layout: PlaneLayout[], width: number, height: number): ViroYuvPlanes | null {
+  const nv12 = frame.format === "NV12";
+  if (!nv12 && frame.format !== "I420" && frame.format !== "I420A") return null;
+  if (layout.length < (nv12 ? 2 : 3)) return null;
+  const { matrix, fullRange, transfer, primaries } = frame.colorSpace;
+  // The conversion keeps the frame's own gamma and gamut, which is right for SDR only.
+  if ((transfer && !SDR_TRANSFERS.has(transfer)) || (primaries as string | null) === "bt2020") return null;
+  // An untagged frame is taken as browsers take it: BT.601 below 720 lines, BT.709 from there.
+  const index = matrix ? MATRIX_INDEX[matrix] : Math.min(width, height) < 720 ? 0 : 1;
+  if (index === undefined) return null;
+  return { width, height, nv12, layout: layout.slice(0, nv12 ? 2 : 3), fullRange: fullRange === true, matrix: index };
+}
 
 /** Plane classification (SlamPlaneType in tinyvio's platforms/slam/slam_c_api.h). */
 export enum SlamPlaneType {
@@ -793,6 +810,9 @@ export class ViroArSession {
   private lumaFrames: boolean | null = null;
   private frameBusy = false;
   private lumaCopy: Uint8Array | null = null;
+  // The planes of the frame in lumaCopy, when the background can be filled from them.
+  private lumaPlanes: ViroYuvPlanes | null = null;
+  private planeUploads = true;
   private poseFilter: PoseFilter | null = null;
   // Debounced state handed to onStatus; see STATUS_DEBOUNCE_FRAMES.
   private reportedState: ViroTrackingState = ViroTrackingState.Unavailable;
@@ -1347,7 +1367,7 @@ export class ViroArSession {
       this.readLuma(frame, w, h)
         .then(
           (gray) => {
-            if (this.running && this.engine === engine) this.track(gray, w, h, ts, null, frame);
+            if (this.running && this.engine === engine) this.track(gray, w, h, ts, null, frame, this.lumaPlanes);
           },
           // Only a failed read falls back to the canvas copy; a tracking error surfaces.
           () => {
@@ -1406,9 +1426,11 @@ export class ViroArSession {
     const size = frame.allocationSize();
     if (!this.lumaCopy || this.lumaCopy.length < size) this.lumaCopy = new Uint8Array(size);
     const src = this.lumaCopy;
-    const [{ offset, stride }] = await frame.copyTo(src);
+    const layout = await frame.copyTo(src);
+    const [{ offset, stride }] = layout;
     const sw = frame.visibleRect!.width;
     const sh = frame.visibleRect!.height;
+    this.lumaPlanes = this.planeUploads ? yuvPlanes(frame, layout, sw, sh) : null;
     const gray = new Uint8Array(w * h);
     if (sw === w * 2 && sh === h * 2) {
       for (let y = 0; y < h; y++) {
@@ -1451,6 +1473,7 @@ export class ViroArSession {
     ts: number,
     rgba: Uint8ClampedArray | null,
     source: TexImageSource,
+    planes: ViroYuvPlanes | null = null,
   ): void {
     const { engine, module } = this;
     if (!engine || !module) return;
@@ -1515,7 +1538,12 @@ export class ViroArSession {
     if (this.opts.showCameraBackground !== false) {
       if (this.bgFromSource) {
         // The frame that was tracked, so the feed and the pose drawn over it agree.
-        this.opts.sceneApi.updateTextureFromSource(this.bgTexture, source);
+        // Handing a CPU-backed camera frame to the GPU whole cost about 30 ms a
+        // frame on a Pixel 6 Pro; its planes are already in lumaCopy.
+        const filled =
+          !!planes && !!this.lumaCopy && this.opts.sceneApi.updateTextureFromPlanes(this.bgTexture, this.lumaCopy, planes);
+        if (planes && !filled) this.planeUploads = false;
+        if (!filled) this.opts.sceneApi.updateTextureFromSource(this.bgTexture, source);
       } else if (rgba) {
         this.updateCameraBackground(rgba, w, h);
       }

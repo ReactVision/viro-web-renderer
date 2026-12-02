@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Web AR on Android: the camera feed is filled from the frame's planes.** Chrome on Android hands over camera frames that live in CPU memory, and giving one to WebGL whole made the browser convert and copy it, about 30 ms a frame on a Pixel 6 Pro, which held the page near 22 fps. `ViroArSession` now passes the Y and chroma planes it already copies for the tracker to `ViroSceneApi.updateTextureFromPlanes()`, and the GPU converts them (BT.601, BT.709 or BT.2020, full or limited range, read from the frame's `colorSpace`). I420 and NV12 frames take this path; any other format, a renderer build without `viroUpdateTextureFromYuv`, or a failed upload falls back to the source upload as before. Safari is unchanged: its frames do not take the luma path.
+
 ## 1.4.1
 
 Built on virocore 3.4.0's web build and the tinyvio engine of 1.4.0, both in this package; nothing changes shape.
