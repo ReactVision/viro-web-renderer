@@ -141,6 +141,22 @@ ok("the feed is filled from the frame's planes until that fails once", () => {
   assert.deepEqual([calls.planeUploads, calls.sourceUploads, s.planeUploads], [2, 1, false]);
 });
 
+ok("the engine scales the luma plane when it can", () => {
+  const { s } = fakeSession({ poseSmoothing: false });
+  // A 4x2 plane, rows 6 bytes apart, starting 2 bytes in.
+  s.lumaCopy = Uint8Array.from([9, 9, 10, 20, 30, 40, 9, 9, 50, 60, 70, 80]);
+  const luma = { offset: 2, stride: 6, width: 4, height: 2 };
+  assert.deepEqual([...s.scaleLuma(luma, 2, 1)], [35, 55]);
+  const scaled = [];
+  s.engine.allocLumaBuffer = () => 100;
+  s.engine.scaleLuma = (...args) => scaled.push(args) > 1;
+  // The engine refuses the first plane, so that one is still scaled here.
+  assert.deepEqual([...s.scaleLuma(luma, 2, 1)], [35, 55]);
+  assert.equal(s.scaleLuma(luma, 2, 1), null);
+  assert.deepEqual(scaled[1], [4, 2, 6, 2, 1]);
+  assert.deepEqual([...s.module.HEAPU8.subarray(100, 110)], [10, 20, 30, 40, 9, 9, 50, 60, 70, 80]);
+});
+
 ok("PoseFilter smooths jitter at rest", () => {
   const f = new PoseFilter();
   let seed = 1;

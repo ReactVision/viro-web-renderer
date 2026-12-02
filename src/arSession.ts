@@ -59,6 +59,12 @@ export interface SlamEngine {
   stop(): void;
   feedImu(ts: number, ax: number, ay: number, az: number, gx: number, gy: number, gz: number): void;
   allocFrameBuffer(size: number): number;
+  /**
+   * Optional pair: a buffer for a full-size luma plane, and the scaling of that
+   * plane into the frame buffer. Without them the session scales in JavaScript.
+   */
+  allocLumaBuffer?(size: number): number;
+  scaleLuma?(srcWidth: number, srcHeight: number, srcStride: number, width: number, height: number): boolean;
   processFrame(width: number, height: number, stride: number, timestamp: number): number;
   poseQx(): number;
   poseQy(): number;
@@ -159,6 +165,13 @@ export enum SlamStatus {
 
 // VideoFrame formats whose first plane is 8-bit luma.
 const LUMA_FORMATS = new Set(["I420", "I420A", "I422", "I422A", "I444", "I444A", "NV12"]);
+
+interface LumaPlane {
+  offset: number;
+  stride: number;
+  width: number;
+  height: number;
+}
 
 const MATRIX_INDEX: Record<string, number> = { bt470bg: 0, smpte170m: 0, bt709: 1, "bt2020-ncl": 2 };
 const SDR_TRANSFERS = new Set<string>(["bt709", "smpte170m", "iec61966-2-1"]);
@@ -1382,10 +1395,12 @@ export class ViroArSession {
       }
       this.lastFrameTime = frame.timestamp;
       this.frameBusy = true;
-      this.readLuma(frame, w, h)
+      this.readLuma(frame)
         .then(
-          (gray) => {
-            if (this.running && this.engine === engine) this.track(gray, w, h, ts, null, frame, this.lumaPlanes);
+          (luma) => {
+            if (this.running && this.engine === engine) {
+              this.track(this.scaleLuma(luma, w, h), w, h, ts, null, frame, this.lumaPlanes);
+            }
           },
           // Only a failed read falls back to the canvas copy; a tracking error surfaces.
           () => {
@@ -1439,16 +1454,31 @@ export class ViroArSession {
     return frame;
   }
 
-  /** The frame's luma plane scaled to w x h; a 2x reduction averages each 2x2 block. */
-  private async readLuma(frame: VideoFrame, w: number, h: number): Promise<Uint8Array> {
+  /** Copies the frame's planes into lumaCopy and returns where the luma plane lies in it. */
+  private async readLuma(frame: VideoFrame): Promise<LumaPlane> {
     const size = frame.allocationSize();
     if (!this.lumaCopy || this.lumaCopy.length < size) this.lumaCopy = new Uint8Array(size);
-    const src = this.lumaCopy;
-    const layout = await frame.copyTo(src);
-    const [{ offset, stride }] = layout;
-    const sw = frame.visibleRect!.width;
-    const sh = frame.visibleRect!.height;
-    this.lumaPlanes = this.planeUploads ? yuvPlanes(frame, layout, sw, sh) : null;
+    const layout = await frame.copyTo(this.lumaCopy);
+    const { width, height } = frame.visibleRect!;
+    this.lumaPlanes = this.planeUploads ? yuvPlanes(frame, layout, width, height) : null;
+    return { offset: layout[0].offset, stride: layout[0].stride, width, height };
+  }
+
+  /**
+   * The luma plane in lumaCopy scaled to w x h; a 2x reduction averages each 2x2
+   * block. Null when the engine scaled it into its own frame buffer instead.
+   */
+  private scaleLuma(luma: LumaPlane, w: number, h: number): Uint8Array | null {
+    const { engine, module } = this;
+    const src = this.lumaCopy!;
+    const { offset, stride, width: sw, height: sh } = luma;
+    if (engine?.allocLumaBuffer && engine.scaleLuma && module) {
+      const length = stride * (sh - 1) + sw;
+      const ptr = engine.allocLumaBuffer(length);
+      // Read HEAPU8 after the allocation: it detaches when WASM memory grows.
+      module.HEAPU8.set(src.subarray(offset, offset + length), ptr);
+      if (engine.scaleLuma(sw, sh, stride, w, h)) return null;
+    }
     const gray = new Uint8Array(w * h);
     if (sw === w * 2 && sh === h * 2) {
       for (let y = 0; y < h; y++) {
@@ -1484,8 +1514,9 @@ export class ViroArSession {
     return gray;
   }
 
+  /** A null `gray` means the frame is already in the engine's frame buffer. */
   private track(
-    gray: Uint8Array,
+    gray: Uint8Array | null,
     w: number,
     h: number,
     ts: number,
@@ -1495,9 +1526,11 @@ export class ViroArSession {
   ): void {
     const { engine, module } = this;
     if (!engine || !module) return;
-    const ptr = engine.allocFrameBuffer(gray.length);
-    // Re-read HEAPU8: it detaches when WASM memory grows.
-    module.HEAPU8.set(gray, ptr);
+    if (gray) {
+      const ptr = engine.allocFrameBuffer(gray.length);
+      // Re-read HEAPU8: it detaches when WASM memory grows.
+      module.HEAPU8.set(gray, ptr);
+    }
     const err = engine.processFrame(w, h, w, ts);
     if (err !== 0) return;
 
