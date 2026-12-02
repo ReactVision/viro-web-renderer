@@ -5,6 +5,7 @@
 ### Added
 
 - **A frame rate cap: `ViroSceneApi.setMaxFrameRate()` and the `maxFrameRate` session option.** `setMaxFrameRate(fps)` draws at most that many frames a second (0 draws on every display frame, as before; needs a renderer build with `viroSetMaxFrameRate`). `ViroArSession` takes `maxFrameRate`, sets the cap when a live session starts and clears it when the session stops. The camera and the pose change at the camera's rate, 30 on most phones, so drawing more often only smooths the scene's own animation and costs GPU time and heat. Default: no cap.
+- **A limit on the canvas pixel ratio: the `maxPixelRatio` renderer option.** `ViroWebRenderer.create()` and `resize()` size the canvas by the CSS size times `devicePixelRatio`; `maxPixelRatio` puts an upper limit on that ratio. An explicit `width` and `height` are used as given. On a Pixel 6 Pro (ratio 3.5, a 1440 x 2779 canvas) web AR drew 50 to 53 frames a second with 6 to 10 dropped; at a limit of 2.5 (1029 x 1985) it drew 60 with none dropped. Default: no limit.
 
 ### Changed
 

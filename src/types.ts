@@ -479,6 +479,11 @@ export interface ViroWebRendererOptions {
    */
   width?: number;
   height?: number;
+  /**
+   * Upper limit on the devicePixelRatio used when the size is computed from the
+   * canvas's CSS size, in create() and resize(). No limit when omitted.
+   */
+  maxPixelRatio?: number;
   /** Override how the .wasm/.data sidecars are located (advanced/bundler use). */
   locateFile?: LocateFile;
   /**
