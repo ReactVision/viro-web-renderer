@@ -375,6 +375,13 @@ export interface ViroArSessionOptions {
   tuning?: Partial<SlamTuning>;
   /** Draw the live camera feed behind the scene. Default true. */
   showCameraBackground?: boolean;
+  /**
+   * Draw at most this many frames a second while the session runs. The camera
+   * and the pose change at the camera's rate (30 on most phones), so a higher
+   * rate only smooths the scene's own animation, and costs GPU time and heat.
+   * Default: no cap.
+   */
+  maxFrameRate?: number;
   /** Detect planes and surface them via onAnchorsUpdated. Default false. */
   detectPlanes?: boolean;
   /**
@@ -955,6 +962,7 @@ export class ViroArSession {
       this.ctx = this.canvas.getContext("2d", { willReadFrequently: true });
 
       this.opts.sceneApi.initAR();
+      if (this.opts.maxFrameRate) this.opts.sceneApi.setMaxFrameRate(this.opts.maxFrameRate);
       // The same intrinsics the tracker is solving with, so the renderer's
       // frustum is the camera the poses were computed in. The feed shares the
       // tracker frame's aspect, so the same frustum lines up with it too.
@@ -1023,6 +1031,7 @@ export class ViroArSession {
       this.bgTexture = 0;
     }
     this.bgFromSource = false;
+    if (this.opts.maxFrameRate) this.opts.sceneApi.setMaxFrameRate(0);
     this.poseFilter = null;
     if (this.engine) {
       try {

@@ -1073,6 +1073,13 @@ export class ViroSceneApi {
     this.m.viroDestroyTexture(texture);
   }
   /**
+   * Draw at most `fps` frames a second; 0 draws on every display frame. A
+   * renderer build that predates it ignores the call.
+   */
+  setMaxFrameRate(fps: number): void {
+    this.m.viroSetMaxFrameRate?.(fps);
+  }
+  /**
    * A texture the GPU fills straight from a `<video>`, `<canvas>`, ImageBitmap
    * or VideoFrame (see updateTextureFromSource). Returns VIRO_INVALID_HANDLE
    * (0) on a renderer build that predates it; fall back to createTextureRGBA.
