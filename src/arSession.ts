@@ -812,6 +812,7 @@ export class ViroArSession {
   private lumaCopy: Uint8Array | null = null;
   // The planes of the frame in lumaCopy, when the background can be filled from them.
   private lumaPlanes: ViroYuvPlanes | null = null;
+  private lastFrameTime = -1;
   private planeUploads = true;
   private poseFilter: PoseFilter | null = null;
   // Debounced state handed to onStatus; see STATUS_DEBOUNCE_FRAMES.
@@ -1039,6 +1040,7 @@ export class ViroArSession {
     this.lastPlanes = [];
     this.appliedIntrinsics = null;
     this.lumaFrames = null;
+    this.lastFrameTime = -1;
     this.lumaCopy = null;
   }
 
@@ -1363,6 +1365,13 @@ export class ViroArSession {
     // in under a millisecond.
     const frame = this.openLumaFrame(video);
     if (frame) {
+      // The page can run faster than the camera. A frame already tracked holds
+      // nothing new, and a second pass over it gives the tracker a wrong motion.
+      if (frame.timestamp === this.lastFrameTime) {
+        frame.close();
+        return;
+      }
+      this.lastFrameTime = frame.timestamp;
       this.frameBusy = true;
       this.readLuma(frame, w, h)
         .then(

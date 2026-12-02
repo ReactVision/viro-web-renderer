@@ -5,6 +5,7 @@
 ### Changed
 
 - **Web AR on Android: the camera feed is filled from the frame's planes.** Chrome on Android hands over camera frames that live in CPU memory, and giving one to WebGL whole made the browser convert and copy it, about 30 ms a frame on a Pixel 6 Pro, which held the page near 22 fps. `ViroArSession` now passes the Y and chroma planes it already copies for the tracker to `ViroSceneApi.updateTextureFromPlanes()`, and the GPU converts them (BT.601, BT.709 or BT.2020, full or limited range, read from the frame's `colorSpace`). I420 and NV12 frames take this path; any other format, a renderer build without `viroUpdateTextureFromYuv`, or a failed upload falls back to the source upload as before. Safari is unchanged: its frames do not take the luma path.
+- **Web AR on Android: each camera frame is tracked once.** The session's loop runs on every display frame, which is now faster than the camera, so it tracked most camera frames twice (45 to 55 passes a second on a 30 fps camera on a Pixel 6 Pro). A second pass over the same image adds nothing and gives the tracker a wrong motion estimate. A frame whose timestamp was already tracked is now skipped, so the tracker and the feed upload run once per camera frame. This covers the VideoFrame path; Safari's canvas path is unchanged.
 
 ## 1.4.1
 
