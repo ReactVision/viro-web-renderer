@@ -168,6 +168,12 @@ const LUMA_FORMATS = new Set(["I420", "I420A", "I422", "I422A", "I444", "I444A",
 // A camera frame count older than this is taken as no longer reported (a 30 fps
 // camera reports one every 33 ms).
 const VIDEO_FRAME_STALE_MS = 250;
+// probeTurns compares two pictures as TURN_GRID x TURN_GRID cell means. A turn
+// is taken when its correlation reaches TURN_MATCH and leads the opposite
+// turn's by TURN_MARGIN.
+const TURN_GRID = 16;
+const TURN_MATCH = 0.9;
+const TURN_MARGIN = 0.2;
 
 interface LumaPlane {
   offset: number;
@@ -179,8 +185,57 @@ interface LumaPlane {
 const MATRIX_INDEX: Record<string, number> = { bt470bg: 0, smpte170m: 0, bt709: 1, "bt2020-ncl": 2 };
 const SDR_TRANSFERS = new Set<string>(["bt709", "smpte170m", "iec61966-2-1"]);
 
+function cellMeans(src: Uint8Array, offset: number, stride: number, width: number, height: number): Float32Array {
+  const n = TURN_GRID;
+  const means = new Float32Array(n * n);
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      let sum = 0;
+      for (let b = 0; b < 4; b++) {
+        const row = offset + Math.floor(((j + (b + 0.5) / 4) * height) / n) * stride;
+        for (let a = 0; a < 4; a++) sum += src[row + Math.floor(((i + (a + 0.5) / 4) * width) / n)];
+      }
+      means[j * n + i] = sum / 16;
+    }
+  }
+  return means;
+}
+
+/** Correlation of `upright` with `planes` turned `turns` quarter turns clockwise. */
+function turnedCorrelation(upright: Float32Array, planes: Float32Array, turns: number): number {
+  const n = TURN_GRID;
+  let sa = 0;
+  let sb = 0;
+  let saa = 0;
+  let sbb = 0;
+  let sab = 0;
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const si = turns === 1 ? j : turns === 2 ? n - 1 - i : turns === 3 ? n - 1 - j : i;
+      const sj = turns === 1 ? n - 1 - i : turns === 2 ? n - 1 - j : turns === 3 ? i : j;
+      const a = upright[j * n + i];
+      const b = planes[sj * n + si];
+      sa += a;
+      sb += b;
+      saa += a * a;
+      sbb += b * b;
+      sab += a * b;
+    }
+  }
+  const count = n * n;
+  const va = saa - (sa * sa) / count;
+  const vb = sbb - (sb * sb) / count;
+  return va > 0 && vb > 0 ? (sab - (sa * sb) / count) / Math.sqrt(va * vb) : 0;
+}
+
 /** The frame's planes as updateTextureFromPlanes takes them, or null for a format it does not. */
-function yuvPlanes(frame: VideoFrame, layout: PlaneLayout[], width: number, height: number): ViroYuvPlanes | null {
+function yuvPlanes(
+  frame: VideoFrame,
+  layout: PlaneLayout[],
+  width: number,
+  height: number,
+  turns: number,
+): ViroYuvPlanes | null {
   const nv12 = frame.format === "NV12";
   if (!nv12 && frame.format !== "I420" && frame.format !== "I420A") return null;
   if (layout.length < (nv12 ? 2 : 3)) return null;
@@ -190,7 +245,15 @@ function yuvPlanes(frame: VideoFrame, layout: PlaneLayout[], width: number, heig
   // An untagged frame is taken as browsers take it: BT.601 below 720 lines, BT.709 from there.
   const index = matrix ? MATRIX_INDEX[matrix] : Math.min(width, height) < 720 ? 0 : 1;
   if (index === undefined) return null;
-  return { width, height, nv12, layout: layout.slice(0, nv12 ? 2 : 3), fullRange: fullRange === true, matrix: index };
+  return {
+    width,
+    height,
+    nv12,
+    layout: layout.slice(0, nv12 ? 2 : 3),
+    fullRange: fullRange === true,
+    matrix: index,
+    turns,
+  };
 }
 
 /** Plane classification (SlamPlaneType in tinyvio's platforms/slam/slam_c_api.h). */
@@ -831,6 +894,10 @@ export class ViroArSession {
   // Whether camera frames are read as VideoFrame luma; null until the first
   // frame decides. A frame being read keeps the next one from starting.
   private lumaFrames: boolean | null = null;
+  // Quarter turns clockwise that make a frame's planes upright.
+  private lumaTurns = 0;
+  private turnsProbe = false;
+  private turnCopy: Uint8Array | null = null;
   private frameBusy = false;
   private lumaCopy: Uint8Array | null = null;
   // The planes of the frame in lumaCopy, when the background can be filled from them.
@@ -1071,10 +1138,12 @@ export class ViroArSession {
     this.lastPlanes = [];
     this.appliedIntrinsics = null;
     this.lumaFrames = null;
+    this.lumaTurns = 0;
     this.lastFrameTime = -1;
     this.presentedFrames = -1;
     this.trackedPresented = -1;
     this.lumaCopy = null;
+    this.turnCopy = null;
   }
 
   private async resolveSlamFactory(): Promise<SlamWasmFactory> {
@@ -1397,7 +1466,7 @@ export class ViroArSession {
     // a VideoFrame hands over its luma plane, the grayscale the tracker wants,
     // in under a millisecond.
     const frame = this.openLumaFrame(video);
-    if (frame) {
+    if (frame && this.lumaFrames) {
       // The page can run faster than the camera. A frame already tracked holds
       // nothing new, and a second pass over it gives the tracker a wrong motion.
       if (frame.timestamp === this.lastFrameTime) {
@@ -1410,7 +1479,11 @@ export class ViroArSession {
         .then(
           (luma) => {
             if (this.running && this.engine === engine) {
-              this.track(this.scaleLuma(luma, w, h), w, h, ts, null, frame, this.lumaPlanes);
+              const turns = this.lumaTurns;
+              const gray = turns & 1 ? this.scaleLuma(luma, h, w) : this.scaleLuma(luma, w, h);
+              // Only the planes can be turned. If they cannot fill the feed,
+              // the video element does, which the browser turns itself.
+              this.track(this.turnLuma(gray, w, h), w, h, ts, null, turns ? video : frame, this.lumaPlanes);
             }
           },
           // Only a failed read falls back to the canvas copy; a tracking error surfaces.
@@ -1429,7 +1502,10 @@ export class ViroArSession {
     // tracker does on an iPhone. If the count stops arriving, every display
     // frame is tracked again, as before.
     if (this.presentedFrames >= 0 && performance.now() - this.presentedAt < VIDEO_FRAME_STALE_MS) {
-      if (this.presentedFrames === this.trackedPresented) return;
+      if (this.presentedFrames === this.trackedPresented) {
+        frame?.close();
+        return;
+      }
       this.trackedPresented = this.presentedFrames;
     }
 
@@ -1442,7 +1518,39 @@ export class ViroArSession {
       const ri = i * 4;
       gray[i] = (rgba[ri] * 77 + rgba[ri + 1] * 150 + rgba[ri + 2] * 29) >> 8;
     }
+    if (frame) this.probeTurns(frame, gray, w, h);
     this.track(gray, w, h, ts, rgba, video);
+  }
+
+  /**
+   * Safari does not say how a camera frame's planes are turned against the
+   * picture it shows. Finds the turn by comparing them with `gray`, the canvas
+   * copy of the same picture. A blank or symmetric picture fits no turn
+   * clearly; lumaFrames then stays undecided and a later frame is tried.
+   */
+  private probeTurns(frame: VideoFrame, gray: Uint8Array, w: number, h: number): void {
+    this.turnsProbe = true;
+    const upright = cellMeans(gray, 0, w, w, h);
+    this.readLuma(frame)
+      .then(
+        (luma) => {
+          if (!this.running || !this.lumaCopy || this.lumaFrames !== null) return;
+          const planes = cellMeans(this.lumaCopy, luma.offset, luma.stride, luma.width, luma.height);
+          const turns = luma.width > luma.height === w > h ? 0 : 1;
+          const fit = turnedCorrelation(upright, planes, turns);
+          const opposite = turnedCorrelation(upright, planes, turns + 2);
+          if (Math.max(fit, opposite) < TURN_MATCH || Math.abs(fit - opposite) < TURN_MARGIN) return;
+          this.lumaTurns = fit > opposite ? turns : turns + 2;
+          this.lumaFrames = true;
+        },
+        () => {
+          this.lumaFrames = false;
+        },
+      )
+      .finally(() => {
+        frame.close();
+        this.turnsProbe = false;
+      });
   }
 
   /** Counts the camera's frames where the browser reports them. */
@@ -1457,9 +1565,12 @@ export class ViroArSession {
     video.requestVideoFrameCallback(onFrame);
   }
 
-  /** The camera frame as a VideoFrame whose first plane is upright 8-bit luma, or null. */
+  /**
+   * The camera frame as a VideoFrame whose first plane is 8-bit luma, or null.
+   * While lumaFrames is still null the frame is one for probeTurns.
+   */
   private openLumaFrame(video: HTMLVideoElement): VideoFrame | null {
-    if (this.lumaFrames === false || typeof VideoFrame !== "function") return null;
+    if (this.lumaFrames === false || this.turnsProbe || typeof VideoFrame !== "function") return null;
     // The RGBA background path needs the canvas copy anyway.
     if (this.opts.showCameraBackground !== false && !this.bgFromSource) return null;
     let frame: VideoFrame;
@@ -1471,12 +1582,9 @@ export class ViroArSession {
     if (this.lumaFrames === null) {
       const r = frame.visibleRect;
       const meta = frame as VideoFrame & { rotation?: number; flip?: boolean };
-      this.lumaFrames =
-        !!r &&
-        LUMA_FORMATS.has(frame.format ?? "") &&
-        !meta.rotation &&
-        !meta.flip &&
-        r.width > r.height === video.videoWidth > video.videoHeight;
+      const usable = !!r && LUMA_FORMATS.has(frame.format ?? "") && !meta.rotation && !meta.flip;
+      if (usable && meta.rotation === undefined) return frame;
+      this.lumaFrames = usable && r.width > r.height === video.videoWidth > video.videoHeight;
       if (!this.lumaFrames) {
         frame.close();
         return null;
@@ -1491,7 +1599,7 @@ export class ViroArSession {
     if (!this.lumaCopy || this.lumaCopy.length < size) this.lumaCopy = new Uint8Array(size);
     const layout = await frame.copyTo(this.lumaCopy);
     const { width, height } = frame.visibleRect!;
-    this.lumaPlanes = this.planeUploads ? yuvPlanes(frame, layout, width, height) : null;
+    this.lumaPlanes = this.planeUploads ? yuvPlanes(frame, layout, width, height, this.lumaTurns) : null;
     return { offset: layout[0].offset, stride: layout[0].stride, width, height };
   }
 
@@ -1543,6 +1651,47 @@ export class ViroArSession {
       }
     }
     return gray;
+  }
+
+  /**
+   * The scaled luma turned upright, to w x h. As with scaleLuma, a null `gray`
+   * is the engine's frame buffer, and the result is left there.
+   */
+  private turnLuma(gray: Uint8Array | null, w: number, h: number): Uint8Array | null {
+    const turns = this.lumaTurns;
+    if (!turns) return gray;
+    const n = w * h;
+    let src = gray;
+    let dst: Uint8Array;
+    let at = 0;
+    if (src) {
+      dst = new Uint8Array(n);
+    } else {
+      const { engine, module } = this;
+      if (!engine || !module) return null;
+      at = engine.allocFrameBuffer(n);
+      dst = module.HEAPU8;
+      if (!this.turnCopy || this.turnCopy.length < n) this.turnCopy = new Uint8Array(n);
+      this.turnCopy.set(dst.subarray(at, at + n));
+      src = this.turnCopy;
+    }
+    if (turns === 2) {
+      for (let i = 0; i < n; i++) dst[at + i] = src[n - 1 - i];
+    } else {
+      // The source is h wide and w tall. Its rows become columns: from the
+      // right for one turn, from the left and bottom-up for three.
+      for (let sy = 0; sy < w; sy++) {
+        const row = sy * h;
+        if (turns === 1) {
+          const column = at + w - 1 - sy;
+          for (let sx = 0; sx < h; sx++) dst[column + sx * w] = src[row + sx];
+        } else {
+          const column = at + sy + (h - 1) * w;
+          for (let sx = 0; sx < h; sx++) dst[column - sx * w] = src[row + sx];
+        }
+      }
+    }
+    return gray ? dst : null;
   }
 
   /** A null `gray` means the frame is already in the engine's frame buffer. */

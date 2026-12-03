@@ -270,6 +270,7 @@ export interface ViroWebModule {
     fullRange: boolean,
     matrix: number,
   ): boolean;
+  viroSetSourceTextureRotation?(texture: number, quarterTurns: number): void;
   // Cube texture from six RGBA8 faces (+X,-X,+Y,-Y,+Z,-Z). For skyboxes.
   viroCreateTextureCubeRGBA(
     px: Uint8Array | number[],

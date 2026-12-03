@@ -157,6 +157,61 @@ ok("the engine scales the luma plane when it can", () => {
   assert.deepEqual([...s.module.HEAPU8.subarray(100, 110)], [10, 20, 30, 40, 9, 9, 50, 60, 70, 80]);
 });
 
+ok("turned planes reach the tracker upright", () => {
+  const { s } = fakeSession({ poseSmoothing: false });
+  // 3 wide and 2 tall as scaled: rows 1 2 3 and 4 5 6.
+  const scaled = Uint8Array.from([1, 2, 3, 4, 5, 6]);
+  s.lumaTurns = 1;
+  assert.deepEqual([...s.turnLuma(scaled, 2, 3)], [4, 1, 5, 2, 6, 3]);
+  s.lumaTurns = 3;
+  assert.deepEqual([...s.turnLuma(scaled, 2, 3)], [3, 6, 2, 5, 1, 4]);
+  s.lumaTurns = 2;
+  assert.deepEqual([...s.turnLuma(scaled, 3, 2)], [6, 5, 4, 3, 2, 1]);
+  // Scaled by the engine: read from its frame buffer and left there.
+  s.lumaTurns = 1;
+  s.engine.allocFrameBuffer = () => 200;
+  s.module.HEAPU8.set(scaled, 200);
+  assert.equal(s.turnLuma(null, 2, 3), null);
+  assert.deepEqual([...s.module.HEAPU8.subarray(200, 206)], [4, 1, 5, 2, 6, 3]);
+});
+
+// The turn of a frame's planes is found by comparing them with the picture.
+{
+  const w = 32;
+  const h = 48;
+  const gray = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) gray[y * w + x] = ((x >> 2) * 37 + (y >> 2) * 91) % 251;
+  // The picture as planes h wide and w tall, `turns` quarter turns short of upright.
+  const planesFor = (turns) => {
+    const planes = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        planes[turns === 1 ? (w - 1 - x) * h + y : x * h + (h - 1 - y)] = gray[y * w + x];
+      }
+    }
+    return planes;
+  };
+  const probe = async (picture, planes) => {
+    const { s } = fakeSession({ poseSmoothing: false });
+    s.running = true;
+    const frame = {
+      format: "NV12", colorSpace: {}, visibleRect: { width: h, height: w }, close() {},
+      allocationSize: () => planes.length,
+      copyTo: async (buffer) => { buffer.set(planes); return [{ offset: 0, stride: h }]; },
+    };
+    s.probeTurns(frame, picture, w, h);
+    await new Promise((resolve) => setTimeout(resolve));
+    return [s.lumaFrames, s.lumaTurns];
+  };
+  assert.deepEqual(await probe(gray, planesFor(1)), [true, 1]);
+  assert.deepEqual(await probe(gray, planesFor(3)), [true, 3]);
+  // A blank picture fits no turn, so the next frame is tried.
+  const blank = new Uint8Array(w * h).fill(100);
+  assert.deepEqual(await probe(blank, blank), [null, 0]);
+  passed++;
+  console.log("  ok  a frame's turn is found from the picture");
+}
+
 ok("PoseFilter smooths jitter at rest", () => {
   const f = new PoseFilter();
   let seed = 1;

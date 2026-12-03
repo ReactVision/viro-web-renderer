@@ -175,6 +175,11 @@ export interface ViroYuvPlanes {
   fullRange: boolean;
   /** 0 = BT.601, 1 = BT.709, 2 = BT.2020. */
   matrix: number;
+  /**
+   * Quarter turns clockwise that make the planes upright (default 0). The
+   * texture comes out upright, so an odd count gives it height x width.
+   */
+  turns?: number;
 }
 
 export interface ViroCollision {
@@ -1098,11 +1103,14 @@ export class ViroSceneApi {
   }
   /**
    * Fill a texture from createSourceTexture with a camera frame's Y and chroma
-   * planes; the GPU converts them to RGB. False when the build predates it, the
-   * layout does not fit `data`, or the conversion could not be set up.
+   * planes; the GPU converts them to RGB. False when the build predates it (or
+   * predates `turns`, for planes that have one), the layout does not fit
+   * `data`, or the conversion could not be set up.
    */
   updateTextureFromPlanes(texture: ViroHandle, data: Uint8Array, planes: ViroYuvPlanes): boolean {
     if (typeof this.m.viroUpdateTextureFromYuv !== "function") return false;
+    if (planes.turns && typeof this.m.viroSetSourceTextureRotation !== "function") return false;
+    this.m.viroSetSourceTextureRotation?.(texture, planes.turns ?? 0);
     const [y, u, v = u] = planes.layout;
     return this.m.viroUpdateTextureFromYuv(
       texture,
