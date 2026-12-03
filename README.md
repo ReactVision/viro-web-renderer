@@ -90,6 +90,7 @@ s.addChildNode(s.getRootNode(), node);
 - `ViroWebRenderer.create(options)` → `Promise<ViroWebRenderer>`. Rejects with a `ViroWebGLUnavailableError` when there is no usable WebGL2 context: `reason` is `"unsupported"` (the browser gives none) or `"context-lost"` (the one it gives is already lost)
   - `options.canvas` — `HTMLCanvasElement | string` (element or CSS selector)
   - `options.width?`, `options.height?` — backing-store size in device pixels (defaults to CSS size × `devicePixelRatio`)
+  - `options.maxPixelRatio?` — upper limit on the `devicePixelRatio` used for that default, also in `renderer.resize()`. No limit by default
   - `options.locateFile?`, `options.assetBaseUrl?`, `options.importGlue?` — where the WASM assets are; see [Bundler integration](#bundler-integration)
   - `options.onAbort?` — called once with a `ViroRendererAbortError` if the WASM runtime aborts (out of memory, most often) or a frame throws (a failed check inside the renderer, as `RuntimeError: unreachable`). Terminal for that renderer
 - `renderer.scene` — `ViroSceneApi`, the handle-based scene graph

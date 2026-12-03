@@ -164,6 +164,24 @@ export enum ViroPhysicsShapeType {
 export const VIRO_COMPOUND_CHILD_STRIDE = 7;
 
 /** A collision, as the physics world reports it. Tags are node tags. */
+/** A camera frame's planes inside one buffer, for updateTextureFromPlanes. */
+export interface ViroYuvPlanes {
+  width: number;
+  height: number;
+  /** One interleaved chroma plane (NV12); otherwise separate U and V planes. */
+  nv12: boolean;
+  /** Y, then the chroma plane or planes, as VideoFrame.copyTo returns them. */
+  layout: { offset: number; stride: number }[];
+  fullRange: boolean;
+  /** 0 = BT.601, 1 = BT.709, 2 = BT.2020. */
+  matrix: number;
+  /**
+   * Quarter turns clockwise that make the planes upright (default 0). The
+   * texture comes out upright, so an odd count gives it height x width.
+   */
+  turns?: number;
+}
+
 export interface ViroCollision {
   tag: string;
   otherTag: string;
@@ -1060,6 +1078,13 @@ export class ViroSceneApi {
     this.m.viroDestroyTexture(texture);
   }
   /**
+   * Draw at most `fps` frames a second; 0 draws on every display frame. A
+   * renderer build that predates it ignores the call.
+   */
+  setMaxFrameRate(fps: number): void {
+    this.m.viroSetMaxFrameRate?.(fps);
+  }
+  /**
    * A texture the GPU fills straight from a `<video>`, `<canvas>`, ImageBitmap
    * or VideoFrame (see updateTextureFromSource). Returns VIRO_INVALID_HANDLE
    * (0) on a renderer build that predates it; fall back to createTextureRGBA.
@@ -1075,6 +1100,33 @@ export class ViroSceneApi {
   updateTextureFromSource(texture: ViroHandle, source: TexImageSource): boolean {
     if (typeof this.m.viroUpdateTextureFromSource !== "function") return false;
     return this.m.viroUpdateTextureFromSource(texture, source);
+  }
+  /**
+   * Fill a texture from createSourceTexture with a camera frame's Y and chroma
+   * planes; the GPU converts them to RGB. False when the build predates it (or
+   * predates `turns`, for planes that have one), the layout does not fit
+   * `data`, or the conversion could not be set up.
+   */
+  updateTextureFromPlanes(texture: ViroHandle, data: Uint8Array, planes: ViroYuvPlanes): boolean {
+    if (typeof this.m.viroUpdateTextureFromYuv !== "function") return false;
+    if (planes.turns && typeof this.m.viroSetSourceTextureRotation !== "function") return false;
+    this.m.viroSetSourceTextureRotation?.(texture, planes.turns ?? 0);
+    const [y, u, v = u] = planes.layout;
+    return this.m.viroUpdateTextureFromYuv(
+      texture,
+      data,
+      planes.width,
+      planes.height,
+      planes.nv12,
+      y.offset,
+      y.stride,
+      u.offset,
+      u.stride,
+      v.offset,
+      v.stride,
+      planes.fullRange,
+      planes.matrix,
+    );
   }
 
   // --- Background (skybox / 360) ---

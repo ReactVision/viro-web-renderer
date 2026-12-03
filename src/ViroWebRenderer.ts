@@ -71,11 +71,13 @@ function computeSize(
   canvas: HTMLCanvasElement,
   width?: number,
   height?: number,
+  maxPixelRatio?: number,
 ): { width: number; height: number } {
   if (width && height) {
     return { width, height };
   }
-  const dpr = globalThis.devicePixelRatio || 1;
+  let dpr = globalThis.devicePixelRatio || 1;
+  if (maxPixelRatio && maxPixelRatio > 0) dpr = Math.min(dpr, maxPixelRatio);
   const rect = canvas.getBoundingClientRect();
   return {
     width: width ?? Math.max(1, Math.round(rect.width * dpr)),
@@ -122,6 +124,7 @@ export class ViroWebRenderer {
   private constructor(
     private readonly module: ViroWebModule,
     private readonly canvas: HTMLCanvasElement,
+    private readonly maxPixelRatio?: number,
   ) {
     this._scene = new ViroSceneApi(module);
     // One native callback fans events out to per-node handlers.
@@ -391,7 +394,7 @@ export class ViroWebRenderer {
     // A browser with no WebGL2 at all, before the module is downloaded.
     if (typeof WebGL2RenderingContext === "undefined") throw new ViroWebGLUnavailableError("unsupported");
     const selector = ensureSelector(canvas);
-    const { width, height } = computeSize(canvas, options.width, options.height);
+    const { width, height } = computeSize(canvas, options.width, options.height, options.maxPixelRatio);
 
     canvas.width = width;
     canvas.height = height;
@@ -423,7 +426,7 @@ export class ViroWebRenderer {
       throw problem ? new ViroWebGLUnavailableError(problem) : err;
     }
 
-    renderer = new ViroWebRenderer(module, canvas);
+    renderer = new ViroWebRenderer(module, canvas, options.maxPixelRatio);
     // A canvas whose context was lost before this call fired webglcontextlost
     // with no listener to preventDefault it, so the browser never restores it.
     // virocore sets up on it without error and draws nothing.
@@ -581,7 +584,7 @@ export class ViroWebRenderer {
   /** Resize the renderer viewport. Omit args to recompute from the canvas's CSS size. */
   resize(width?: number, height?: number): void {
     this.assertLive();
-    const size = computeSize(this.canvas, width, height);
+    const size = computeSize(this.canvas, width, height, this.maxPixelRatio);
     this.canvas.width = size.width;
     this.canvas.height = size.height;
     this.module.setViroSceneSize(size.width, size.height);
