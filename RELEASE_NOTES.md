@@ -1,5 +1,19 @@
 # Release Notes
 
+## 1.4.1
+
+Fixes, on virocore 3.4.0's web build: a frame that throws is reported as an abort instead of freezing the canvas in silence, the loaders build with Vite and similar bundlers without warnings, and a physics box inferred from a scaled node keeps a solid core. Works with `@reactvision/react-viro` 3.3.0 and 3.4.0.
+
+### Fixed
+
+- **A frame that throws is reported as an abort.** `onAbort`, `addAbortListener()` and `abortedWith` fire with the error as `reason` and `cause`, and model loads in flight settle as failed.
+- **The WASM and tracking loaders** resolve their directories at runtime, so bundlers stop warning about `../wasm/`.
+- **Physics (from virocore 3.4.0):** a box inferred from a scaled node keeps a solid core, and bodies are no longer added and removed twice ("Attempted to add the same physics body twice").
+
+### Check when upgrading
+
+- **Copy the whole `wasm/` folder** again: the binary is new.
+
 ## 1.4.0
 
 Web AR in the right place and with more to read: surfaces come out in metres and keep their ids through a tracking loss, and the tracker's point cloud, feature-point hits and each surface's polygon reach the app. Cameras take a field of view, materials take emission and reflection, `create()` says when the browser has no usable WebGL2, and the gaze reticle is gone. Built on virocore 3.3.0's web build and the tinyvio engine of the same date, both in this package; what `@reactvision/react-viro` 3.3.0's web components need.
