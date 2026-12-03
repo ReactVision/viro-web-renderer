@@ -165,6 +165,9 @@ export enum SlamStatus {
 
 // VideoFrame formats whose first plane is 8-bit luma.
 const LUMA_FORMATS = new Set(["I420", "I420A", "I422", "I422A", "I444", "I444A", "NV12"]);
+// A camera frame count older than this is taken as no longer reported (a 30 fps
+// camera reports one every 33 ms).
+const VIDEO_FRAME_STALE_MS = 250;
 
 interface LumaPlane {
   offset: number;
@@ -833,6 +836,11 @@ export class ViroArSession {
   // The planes of the frame in lumaCopy, when the background can be filled from them.
   private lumaPlanes: ViroYuvPlanes | null = null;
   private lastFrameTime = -1;
+  // The camera's frame count from requestVideoFrameCallback, when it was last
+  // reported, and the count the canvas path last tracked. -1 until the first report.
+  private presentedFrames = -1;
+  private presentedAt = 0;
+  private trackedPresented = -1;
   private planeUploads = true;
   private poseFilter: PoseFilter | null = null;
   // Debounced state handed to onStatus; see STATUS_DEBOUNCE_FRAMES.
@@ -925,6 +933,7 @@ export class ViroArSession {
       document.body.appendChild(video);
       await video.play();
       this.video = video;
+      this.watchVideoFrames(video);
 
       const track = this.stream.getVideoTracks()[0];
       const settings = track?.getSettings() ?? {};
@@ -1063,6 +1072,8 @@ export class ViroArSession {
     this.appliedIntrinsics = null;
     this.lumaFrames = null;
     this.lastFrameTime = -1;
+    this.presentedFrames = -1;
+    this.trackedPresented = -1;
     this.lumaCopy = null;
   }
 
@@ -1414,6 +1425,14 @@ export class ViroArSession {
       return;
     }
 
+    // The same skip for the canvas copy, which costs more a frame than the
+    // tracker does on an iPhone. If the count stops arriving, every display
+    // frame is tracked again, as before.
+    if (this.presentedFrames >= 0 && performance.now() - this.presentedAt < VIDEO_FRAME_STALE_MS) {
+      if (this.presentedFrames === this.trackedPresented) return;
+      this.trackedPresented = this.presentedFrames;
+    }
+
     ctx.drawImage(video, 0, 0, w, h);
     const rgba = ctx.getImageData(0, 0, w, h).data;
 
@@ -1424,6 +1443,18 @@ export class ViroArSession {
       gray[i] = (rgba[ri] * 77 + rgba[ri + 1] * 150 + rgba[ri + 2] * 29) >> 8;
     }
     this.track(gray, w, h, ts, rgba, video);
+  }
+
+  /** Counts the camera's frames where the browser reports them. */
+  private watchVideoFrames(video: HTMLVideoElement): void {
+    if (typeof video.requestVideoFrameCallback !== "function") return;
+    const onFrame = (_now: number, meta: VideoFrameCallbackMetadata): void => {
+      if (this.video !== video) return;
+      this.presentedFrames = meta.presentedFrames;
+      this.presentedAt = performance.now();
+      video.requestVideoFrameCallback(onFrame);
+    };
+    video.requestVideoFrameCallback(onFrame);
   }
 
   /** The camera frame as a VideoFrame whose first plane is upright 8-bit luma, or null. */
