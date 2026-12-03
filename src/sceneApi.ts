@@ -148,7 +148,7 @@ export enum ViroPhysicsBodyType {
 export enum ViroPhysicsShapeType {
   Infer = -1,
   Sphere = 2,
-  /** params are HALF spans, as virocore takes them. */
+  /** params are the full width, height and length; virocore halves them. */
   Box = 3,
   /**
    * Parts flattened into `params`, VIRO_COMPOUND_CHILD_STRIDE floats each:

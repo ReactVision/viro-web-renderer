@@ -16,9 +16,12 @@ function resolveAssetBase(baseUrl?: string): string {
   if (typeof explicit === "string" && explicit.length > 0) {
     return explicit.endsWith("/") ? explicit : explicit + "/";
   }
-  // Vite rewrites this expression at dev time to the directory without its
-  // trailing slash ("/@fs/.../wasm"), so the file names would be glued onto it.
-  const href = new URL("../wasm/", import.meta.url).href;
+  // The path goes through a variable so bundlers leave the expression alone. Written
+  // as `new URL("../wasm/", import.meta.url)`, Vite treats it as an asset to resolve at
+  // build time and warns that a directory "doesn't exist at build time" (the app still
+  // ran), and at dev time rewrote it to the directory without its trailing slash.
+  const dir = "../wasm/";
+  const href = new URL(dir, import.meta.url).href;
   return href.endsWith("/") ? href : href + "/";
 }
 
@@ -42,6 +45,9 @@ export interface LoadOptions {
   importGlue?: () => Promise<{ default?: ViroWebModuleFactory } | ViroWebModuleFactory>;
   /** Handed to the runtime as Module.onAbort; see ViroWebRendererOptions.onAbort. */
   onAbort?: (what: unknown) => void;
+  /** Handed to the runtime as Module.preMainLoop and Module.postMainLoop. */
+  preMainLoop?: () => void;
+  postMainLoop?: () => void;
 }
 
 export async function loadViroWebModule(
@@ -73,6 +79,8 @@ export async function loadViroWebModule(
   (moduleArg as { locateFile?: LocateFile }).locateFile =
     opts.locateFile ?? ((path: string) => base + path);
   if (opts.onAbort) moduleArg.onAbort = opts.onAbort;
+  if (opts.preMainLoop) moduleArg.preMainLoop = opts.preMainLoop;
+  if (opts.postMainLoop) moduleArg.postMainLoop = opts.postMainLoop;
 
   return factory(moduleArg);
 }

@@ -32,9 +32,11 @@ function resolveSlamBase(baseUrl?: string): string {
   if (typeof explicit === "string" && explicit.length > 0) {
     return explicit.endsWith("/") ? explicit : explicit + "/";
   }
-  // Vite rewrites this expression at dev time to the directory without its
-  // trailing slash ("/@fs/.../slam"), which asked for ".../slamtinyvio-slam.wasm".
-  const href = new URL("../slam/", import.meta.url).href;
+  // Through a variable so bundlers leave it alone, as in loader.ts: Vite otherwise
+  // warns at build time, and at dev time rewrote it to the directory without its
+  // trailing slash, which asked for ".../slamtinyvio-slam.wasm".
+  const dir = "../slam/";
+  const href = new URL(dir, import.meta.url).href;
   return href.endsWith("/") ? href : href + "/";
 }
 
