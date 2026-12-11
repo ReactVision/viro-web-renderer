@@ -822,6 +822,25 @@ export class ViroSceneApi {
     this.m.viroApplyShaderOverride(node, material);
     return true;
   }
+  /**
+   * Replace the shader overrides on everything `node` draws with `materials`,
+   * merged in that order onto the materials its meshes draw at the time of the
+   * call (the same merge as `applyShaderOverride`). An empty list puts back the
+   * materials the previous call merged onto.
+   *
+   * Call it again after giving the node new materials or a new geometry: unlike
+   * `applyShaderOverride`, whose baseline is fixed at its first call, this reads
+   * the baseline afresh each time, and a mesh whose materials were replaced since
+   * the last call keeps the new ones instead of having the old ones put back.
+   * False on a binary without `viroSetShaderOverrides`, which changes nothing.
+   */
+  setShaderOverrides(node: ViroHandle, materials: ViroHandle[]): boolean {
+    if (typeof this.m.viroSetShaderOverrides !== "function") {
+      return false;
+    }
+    this.m.viroSetShaderOverrides(node, materials);
+    return true;
+  }
   destroyMaterial(material: ViroHandle): void {
     this.m.viroDestroyMaterial(material);
   }
