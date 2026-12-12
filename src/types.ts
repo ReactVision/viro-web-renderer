@@ -165,6 +165,8 @@ export interface ViroWebModule {
   viroSetMaterialShaderUniformTexture(material: number, name: string, texture: number): void;
   // Merges a material onto everything `node` and its subtree draw.
   viroApplyShaderOverride(node: number, material: number): void;
+  // Merges the materials in order onto what the subtree draws now; [] restores.
+  viroSetShaderOverrides(node: number, materials: number[]): void;
 
   // Post-processing effects. Each returns whether the effect is on afterwards.
   viroSetHDREnabled(enabled: boolean): boolean;
