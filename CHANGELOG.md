@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.5.0
+
+Built on virocore 3.5.0's web build and the tinyvio engine from its 12 December develop, both in this package.
 
 ### Added
 
