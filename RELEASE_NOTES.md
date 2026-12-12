@@ -1,5 +1,31 @@
 # Release Notes
 
+## 1.5.0
+
+**Web AR at 60 fps on a Pixel 6 Pro and an iPhone 15 Pro: the camera feed goes to the GPU as planes, each camera frame is tracked once, and the tracker runs in half the time. Shader overrides can now be cleared.**
+
+### Added
+
+- **`maxFrameRate`** on `ViroArSession` and **`ViroSceneApi.setMaxFrameRate()`**.
+- **`maxPixelRatio`** on `ViroWebRenderer.create()` and `resize()`.
+- **`ViroSceneApi.setShaderOverrides()`:** sets a node's whole override list at once, re-reads its materials each call, and `[]` puts them back.
+
+### Changed
+
+- **Camera feed from planes** on Android and Safari, converted and turned on the GPU, instead of a browser copy (about 30 ms a frame on a Pixel 6 Pro) or a canvas copy (13 to 14 ms on an iPhone 15 Pro).
+- **Each camera frame is tracked once,** on the VideoFrame and canvas paths.
+- **The engine scales the luma plane** (3.7 to 0.8 ms a frame).
+- **tinyvio engine:** a pass in half the time with the same output; the forward-backward check now runs on the web; the parallax list no longer grows all session; relocalisation stops once the map has been out of view for 30 frames.
+
+| Device | Before | After |
+|---|---|---|
+| Pixel 6 Pro, Chrome | 50–53 fps, 6–10 dropped | 60 fps, none dropped |
+| iPhone 15 Pro, Safari 27.2 (still / moving) | 38 / 36 fps | 60 / 60 fps |
+
+### Check when upgrading
+
+- **Copy the whole `wasm/` and `slam/` folders** again: both binaries are new.
+
 ## 1.4.1
 
 Fixes, on virocore 3.4.0's web build: a frame that throws is reported as an abort instead of freezing the canvas in silence, the loaders build with Vite and similar bundlers without warnings, and a physics box inferred from a scaled node keeps a solid core. Works with `@reactvision/react-viro` 3.3.0 and 3.4.0.
