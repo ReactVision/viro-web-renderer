@@ -21,13 +21,14 @@ function ok(name, fn) {
 }
 
 function fakeSession(opts = {}) {
-  const calls = { poses: [], statuses: [], visibility: [], sourceUploads: 0, rgbaUploads: 0 };
+  const calls = { poses: [], statuses: [], visibility: [], sourceUploads: 0, rgbaUploads: 0, planeUploads: 0, planesWork: true };
   const sceneApi = new Proxy(
     {
       arSetPose: (...a) => calls.poses.push({ q: a.slice(0, 4), p: a.slice(4, 7), state: a[7] }),
       getRootNode: () => 1,
       setNodeVisible: (node, visible) => calls.visibility.push(visible),
       updateTextureFromSource: () => { calls.sourceUploads++; return true; },
+      updateTextureFromPlanes: () => { calls.planeUploads++; return calls.planesWork; },
       createTextureRGBA: () => { calls.rgbaUploads++; return 7; },
     },
     { get: (t, k) => t[k] ?? (() => 0) },
@@ -125,6 +126,91 @@ ok("the feed is drawn from the source texture when there is one", () => {
   assert.equal(without.calls.sourceUploads, 0);
   assert.equal(without.calls.rgbaUploads, 1);
 });
+
+ok("the feed is filled from the frame's planes until that fails once", () => {
+  const { s, calls } = fakeSession({ poseSmoothing: false });
+  s.bgTexture = 5;
+  s.bgFromSource = true;
+  s.lumaCopy = new Uint8Array(24);
+  const planes = { width: 4, height: 4, nv12: true, layout: [{ offset: 0, stride: 4 }, { offset: 16, stride: 4 }], fullRange: true, matrix: 0 };
+  const track = () => s.track(new Uint8Array(16), 4, 4, 0, null, {}, planes);
+  track();
+  assert.deepEqual([calls.planeUploads, calls.sourceUploads, s.planeUploads], [1, 0, true]);
+  calls.planesWork = false;
+  track();
+  assert.deepEqual([calls.planeUploads, calls.sourceUploads, s.planeUploads], [2, 1, false]);
+});
+
+ok("the engine scales the luma plane when it can", () => {
+  const { s } = fakeSession({ poseSmoothing: false });
+  // A 4x2 plane, rows 6 bytes apart, starting 2 bytes in.
+  s.lumaCopy = Uint8Array.from([9, 9, 10, 20, 30, 40, 9, 9, 50, 60, 70, 80]);
+  const luma = { offset: 2, stride: 6, width: 4, height: 2 };
+  assert.deepEqual([...s.scaleLuma(luma, 2, 1)], [35, 55]);
+  const scaled = [];
+  s.engine.allocLumaBuffer = () => 100;
+  s.engine.scaleLuma = (...args) => scaled.push(args) > 1;
+  // The engine refuses the first plane, so that one is still scaled here.
+  assert.deepEqual([...s.scaleLuma(luma, 2, 1)], [35, 55]);
+  assert.equal(s.scaleLuma(luma, 2, 1), null);
+  assert.deepEqual(scaled[1], [4, 2, 6, 2, 1]);
+  assert.deepEqual([...s.module.HEAPU8.subarray(100, 110)], [10, 20, 30, 40, 9, 9, 50, 60, 70, 80]);
+});
+
+ok("turned planes reach the tracker upright", () => {
+  const { s } = fakeSession({ poseSmoothing: false });
+  // 3 wide and 2 tall as scaled: rows 1 2 3 and 4 5 6.
+  const scaled = Uint8Array.from([1, 2, 3, 4, 5, 6]);
+  s.lumaTurns = 1;
+  assert.deepEqual([...s.turnLuma(scaled, 2, 3)], [4, 1, 5, 2, 6, 3]);
+  s.lumaTurns = 3;
+  assert.deepEqual([...s.turnLuma(scaled, 2, 3)], [3, 6, 2, 5, 1, 4]);
+  s.lumaTurns = 2;
+  assert.deepEqual([...s.turnLuma(scaled, 3, 2)], [6, 5, 4, 3, 2, 1]);
+  // Scaled by the engine: read from its frame buffer and left there.
+  s.lumaTurns = 1;
+  s.engine.allocFrameBuffer = () => 200;
+  s.module.HEAPU8.set(scaled, 200);
+  assert.equal(s.turnLuma(null, 2, 3), null);
+  assert.deepEqual([...s.module.HEAPU8.subarray(200, 206)], [4, 1, 5, 2, 6, 3]);
+});
+
+// The turn of a frame's planes is found by comparing them with the picture.
+{
+  const w = 32;
+  const h = 48;
+  const gray = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) gray[y * w + x] = ((x >> 2) * 37 + (y >> 2) * 91) % 251;
+  // The picture as planes h wide and w tall, `turns` quarter turns short of upright.
+  const planesFor = (turns) => {
+    const planes = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        planes[turns === 1 ? (w - 1 - x) * h + y : x * h + (h - 1 - y)] = gray[y * w + x];
+      }
+    }
+    return planes;
+  };
+  const probe = async (picture, planes) => {
+    const { s } = fakeSession({ poseSmoothing: false });
+    s.running = true;
+    const frame = {
+      format: "NV12", colorSpace: {}, visibleRect: { width: h, height: w }, close() {},
+      allocationSize: () => planes.length,
+      copyTo: async (buffer) => { buffer.set(planes); return [{ offset: 0, stride: h }]; },
+    };
+    s.probeTurns(frame, picture, w, h);
+    await new Promise((resolve) => setTimeout(resolve));
+    return [s.lumaFrames, s.lumaTurns];
+  };
+  assert.deepEqual(await probe(gray, planesFor(1)), [true, 1]);
+  assert.deepEqual(await probe(gray, planesFor(3)), [true, 3]);
+  // A blank picture fits no turn, so the next frame is tried.
+  const blank = new Uint8Array(w * h).fill(100);
+  assert.deepEqual(await probe(blank, blank), [null, 0]);
+  passed++;
+  console.log("  ok  a frame's turn is found from the picture");
+}
 
 ok("PoseFilter smooths jitter at rest", () => {
   const f = new PoseFilter();

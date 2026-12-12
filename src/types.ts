@@ -19,6 +19,7 @@ export interface ViroWebModule {
   /** Feed a pointer/touch event. action: 0 = down, 1 = move, 2 = up. x/y in device pixels. */
   viroOnTouch(action: number, x: number, y: number): void;
   viroStopMainLoop?(): void;
+  viroSetMaxFrameRate?(fps: number): void;
   viroOnPinch?(state: number, scale: number, x: number, y: number): void;
   viroOnRotate?(state: number, radians: number, x: number, y: number): void;
   viroOnPointerHover?(active: boolean, x: number, y: number): void;
@@ -164,6 +165,8 @@ export interface ViroWebModule {
   viroSetMaterialShaderUniformTexture(material: number, name: string, texture: number): void;
   // Merges a material onto everything `node` and its subtree draw.
   viroApplyShaderOverride(node: number, material: number): void;
+  // Merges the materials in order onto what the subtree draws now; [] restores.
+  viroSetShaderOverrides(node: number, materials: number[]): void;
 
   // Post-processing effects. Each returns whether the effect is on afterwards.
   viroSetHDREnabled(enabled: boolean): boolean;
@@ -254,6 +257,22 @@ export interface ViroWebModule {
   // with no readback and no copy through the heap. Absent from builds before it.
   viroCreateSourceTexture?(sRGB: boolean): number;
   viroUpdateTextureFromSource?(texture: number, source: TexImageSource): boolean;
+  viroUpdateTextureFromYuv?(
+    texture: number,
+    data: Uint8Array,
+    width: number,
+    height: number,
+    nv12: boolean,
+    yOffset: number,
+    yStride: number,
+    uOffset: number,
+    uStride: number,
+    vOffset: number,
+    vStride: number,
+    fullRange: boolean,
+    matrix: number,
+  ): boolean;
+  viroSetSourceTextureRotation?(texture: number, quarterTurns: number): void;
   // Cube texture from six RGBA8 faces (+X,-X,+Y,-Y,+Z,-Z). For skyboxes.
   viroCreateTextureCubeRGBA(
     px: Uint8Array | number[],
@@ -463,6 +482,11 @@ export interface ViroWebRendererOptions {
    */
   width?: number;
   height?: number;
+  /**
+   * Upper limit on the devicePixelRatio used when the size is computed from the
+   * canvas's CSS size, in create() and resize(). No limit when omitted.
+   */
+  maxPixelRatio?: number;
   /** Override how the .wasm/.data sidecars are located (advanced/bundler use). */
   locateFile?: LocateFile;
   /**
