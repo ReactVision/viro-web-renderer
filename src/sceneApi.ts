@@ -800,8 +800,9 @@ export class ViroSceneApi {
     this.m.viroSetMaterialShaderUniformTexture(material, name, texture);
   }
   /**
-   * Merge `material` onto everything `node` draws, itself and its whole subtree.
-   * The counterpart of the native bridges' `shaderOverrides` prop, with the same
+   * Merge `material` onto everything `node` draws: itself and, when `recursive`
+   * (the default), its whole subtree; with `recursive` false only the node's own
+   * geometry. The counterpart of the native bridges' `shaderOverrides` prop, with the same
    * merge: each drawn material keeps its own colours and textures and takes the
    * override's lighting model, shininess, blend mode, transparency mode, cull
    * mode and two depth flags, plus its shader modifiers and uniforms.
@@ -811,7 +812,7 @@ export class ViroSceneApi {
    * to the caller. Re-applying is safe — each call merges onto the materials the
    * node had before the first override, not onto the previous merge.
    */
-  applyShaderOverride(node: ViroHandle, material: ViroHandle): boolean {
+  applyShaderOverride(node: ViroHandle, material: ViroHandle, recursive = true): boolean {
     // The binary is a build output of another repo and is routinely older than
     // this file. Calling straight through would throw on a module that predates
     // the export and take the whole scene down over a material; returning false
@@ -819,7 +820,7 @@ export class ViroSceneApi {
     if (typeof this.m.viroApplyShaderOverride !== "function") {
       return false;
     }
-    this.m.viroApplyShaderOverride(node, material);
+    this.m.viroApplyShaderOverride(node, material, recursive);
     return true;
   }
   /**
@@ -832,13 +833,16 @@ export class ViroSceneApi {
    * `applyShaderOverride`, whose baseline is fixed at its first call, this reads
    * the baseline afresh each time, and a mesh whose materials were replaced since
    * the last call keeps the new ones instead of having the old ones put back.
+   * `recursive` (default true) reaches the node's whole subtree; false limits
+   * the overrides to the node's own geometry, as the native `shaderOverrides`
+   * prop does on every component but `Viro3DObject`.
    * False on a binary without `viroSetShaderOverrides`, which changes nothing.
    */
-  setShaderOverrides(node: ViroHandle, materials: ViroHandle[]): boolean {
+  setShaderOverrides(node: ViroHandle, materials: ViroHandle[], recursive = true): boolean {
     if (typeof this.m.viroSetShaderOverrides !== "function") {
       return false;
     }
-    this.m.viroSetShaderOverrides(node, materials);
+    this.m.viroSetShaderOverrides(node, materials, recursive);
     return true;
   }
   destroyMaterial(material: ViroHandle): void {

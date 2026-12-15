@@ -163,10 +163,11 @@ export interface ViroWebModule {
   viroSetMaterialShaderUniformMat4(material: number, name: string, matrix: Float32Array | number[]): void;
   // texture may be VIRO_INVALID_HANDLE (0) to clear it.
   viroSetMaterialShaderUniformTexture(material: number, name: string, texture: number): void;
-  // Merges a material onto everything `node` and its subtree draw.
-  viroApplyShaderOverride(node: number, material: number): void;
-  // Merges the materials in order onto what the subtree draws now; [] restores.
-  viroSetShaderOverrides(node: number, materials: number[]): void;
+  // Merges a material onto what `node` draws; with `recursive`, its subtree too.
+  viroApplyShaderOverride(node: number, material: number, recursive: boolean): void;
+  // Merges the materials in order onto what the node (with `recursive`, its
+  // subtree) draws now; [] restores.
+  viroSetShaderOverrides(node: number, materials: number[], recursive: boolean): void;
 
   // Post-processing effects. Each returns whether the effect is on afterwards.
   viroSetHDREnabled(enabled: boolean): boolean;
