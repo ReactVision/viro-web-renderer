@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.5.1
+
+Built on virocore 3.5.1's web build and the tinyvio engine of 1.5.0, both in this package.
+
+### Changed
+
+- **`ViroSceneApi.setShaderOverrides()` and `applyShaderOverride()` take a `recursive` flag.** With `recursive` true, the default and the behaviour until now, the overrides reach the node's whole subtree; with false they reach only the node's own geometry, as the native `shaderOverrides` prop does on every component but `Viro3DObject`. The flag is passed to `viroSetShaderOverrides` and `viroApplyShaderOverride`, so it needs a renderer build whose bindings take the third argument; an older build ignores it and always reaches the subtree.
+
+### Fixed
+
+- **A shader that fails to compile no longer takes the page down.** virocore's web build aborted on a vertex or fragment shader that failed to compile (usually a bad shader modifier), which ended the whole page. The program is now deleted, the error logged and the elements using it skipped, and the failure is remembered so the shader is not compiled again every frame.
+
 ## 1.5.0
 
 Built on virocore 3.5.0's web build and the tinyvio engine from its 12 December develop, both in this package.

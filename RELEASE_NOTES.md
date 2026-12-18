@@ -1,5 +1,21 @@
 # Release Notes
 
+## 1.5.1
+
+**Shader overrides can stop at a node's own geometry, and a shader that fails to compile no longer takes the page down.** Built on virocore 3.5.1's web build.
+
+### Changed
+
+- **`ViroSceneApi.setShaderOverrides()` and `applyShaderOverride()` take a `recursive` flag.** True, the default, reaches the whole subtree as before; false reaches only the node's own geometry, as the native `shaderOverrides` prop does on every component but `Viro3DObject`.
+
+### Fixed
+
+- **A shader that fails to compile is skipped and logged** (usually a bad shader modifier); it used to abort the whole page. The failure is remembered, so the shader is not compiled again every frame.
+
+### Check when upgrading
+
+- **Copy the whole `wasm/` folder** again: the bindings take the new argument.
+
 ## 1.5.0
 
 **Web AR at 60 fps on a Pixel 6 Pro and an iPhone 15 Pro: the camera feed goes to the GPU as planes, each camera frame is tracked once, and the tracker runs in half the time. Shader overrides can now be cleared.**
