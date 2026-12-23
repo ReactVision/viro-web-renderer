@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.2
+
+Built on virocore 3.6.0's web build and the tinyvio engine of 1.5.0, both in this package.
+
+### Fixed
+
+- **A geometry whose vertices change keeps bounds that fit them.** virocore cached a geometry's bounds the first time they were asked for and kept them when its sources were replaced, so a geometry built empty and filled later, or one whose vertices changed, was culled and hit-tested against its old box. New sources now clear the cached bounds.
+
 ## 1.5.1
 
 Built on virocore 3.5.1's web build and the tinyvio engine of 1.5.0, both in this package.
