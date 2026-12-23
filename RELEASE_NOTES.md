@@ -1,5 +1,17 @@
 # Release Notes
 
+## 1.5.2
+
+**A geometry whose vertices change keeps bounds that fit them.** Built on virocore 3.6.0's web build.
+
+### Fixed
+
+- **New vertices clear a geometry's cached bounds,** so a geometry built empty and filled later, or one whose vertices change, is no longer culled or hit-tested against its old box.
+
+### Check when upgrading
+
+- **Copy the whole `wasm/` folder** again.
+
 ## 1.5.1
 
 **Shader overrides can stop at a node's own geometry, and a shader that fails to compile no longer takes the page down.** Built on virocore 3.5.1's web build.
