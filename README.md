@@ -24,7 +24,7 @@ MIT licensed and free forever.
 
 > **Used automatically by [`@reactvision/react-viro`](https://www.npmjs.com/package/@reactvision/react-viro) on the web** — install it alongside the core package and the web navigators pick it up. You can also drive it directly, which is what the rest of this document covers.
 
-> **Web AR is included.** Pose tracking and plane detection come from tinyvio, ReactVision's visual-inertial tracker, and this package ships it — 260 KB of WASM under `slam/`. Nothing else to install or host.
+> **Web AR is included.** Pose tracking and plane detection come from tinyvio, ReactVision's visual-inertial tracker, and this package ships it — about 300 KB of WASM under `slam/`. Nothing else to install or host.
 
 ## Supported Browsers
 
@@ -44,7 +44,7 @@ The renderer is `virocore`, the same C++ engine ViroReact runs natively on iOS, 
 
 - **Scene graph** — a handle-based C API (`ViroSceneApi`) that the ViroReact web bridge's reconciler drives from your JSX. Nodes, geometries, materials, lights, textures, portals, particles and animations are all created and mutated through opaque integer handles owned by the WASM module.
 - **AR** — poses come from tinyvio, a second WASM module, running in JS alongside this one. `ViroArSession` captures the camera and IMU, feeds the tracker, converts the pose from the tracker's Z-up/OpenCV frame into virocore's Y-up/GL frame, and injects it through the AR scene API.
-- **Assets** — the module is three files: `viro-web.js` (glue), `viro-web.wasm`, and `viro-web.data` (preloaded shaders and font). All three must be reachable at runtime; see [Bundler integration](#bundler-integration).
+- **Assets** — `viro-web.js` (glue), `viro-web.wasm` and `viro-web.data` (preloaded shaders and the regular Roboto face) must be reachable at runtime. The other `Roboto-*.ttf` faces are served beside them and fetched only when a text asks for a weight or italic; without them such text draws in the regular face. See [Bundler integration](#bundler-integration).
 - **Text renders in Roboto**, preloaded into `viro-web.data` and redistributed with this package under the Apache 2.0 licence. It is the same face Viro renders text in on Android and Quest, so the three agree; iOS uses the system font.
 
 ## Installation
@@ -99,11 +99,9 @@ s.addChildNode(s.getRootNode(), node);
 - `renderer.loadModel(node, bytes, format, resources?)` — GLB / glTF / VRX / OBJ; `resources` is `{ name, bytes }[]` (an OBJ's `.mtl` and the textures it names, or a VRX's PNGs)
 - `renderer.loadLightingEnvironment(url)` / `renderer.clearLightingEnvironment()` — radiance `.hdr` as an IBL environment
 - `renderer.addAbortListener(fn)` → unsubscribe, and `renderer.abortedWith` — the abort, once it has happened
-- `renderer.dispose()` — release references and detach input (see the note below)
+- `renderer.dispose()` — stop the render loop, release references, detach input and settle in-flight model loads as failed
 - `renderer.canvasElement`, `renderer.wasmModule` — the bound canvas, and the raw Emscripten module as an escape hatch
 - `loadViroWebModule(canvas, opts?)` — low-level module loader
-
-> **`dispose()` does not stop the render loop.** It releases references and detaches input, but the WASM main loop cannot be cancelled from the C API yet, so a disposed renderer keeps drawing. Create one renderer and keep it rather than mounting and unmounting repeatedly.
 
 ## Bundler integration
 
@@ -116,7 +114,7 @@ Three things a consumer's bundler must handle to run the ViroReact web bridge:
 The glue is imported dynamically; by default it self-resolves the sidecars relative to its own URL, which works for plain ESM. Bundlers that rewrite `import.meta.url` need one of:
 
 - **`importGlue` + `locateFile`** — import each file with the bundler's asset syntax and hand back the URLs. Best for Vite and webpack.
-- **`assetBaseUrl`** (or `globalThis.VIRO_WEB_ASSET_BASE`) — a directory URL where the three files are served, e.g. copied into `public/` or a CDN.
+- **`assetBaseUrl`** (or `globalThis.VIRO_WEB_ASSET_BASE`) — a directory URL where the `wasm/` files (including `Roboto-*.ttf`) are served, e.g. copied into `public/` or a CDN.
 
 ### Vite
 
@@ -127,8 +125,9 @@ import dataUrl from "@reactvision/viro-web-renderer/wasm/viro-web.data?url";
 
 const webRendererOptions = {
   importGlue: () => import(/* @vite-ignore */ glueUrl),
+  // Copy wasm/Roboto-*.ttf to public/viro/ for bold, italic and other weights.
   locateFile: (p: string) =>
-    p.endsWith(".wasm") ? wasmUrl : p.endsWith(".data") ? dataUrl : p,
+    p.endsWith(".wasm") ? wasmUrl : p.endsWith(".data") ? dataUrl : `/viro/${p}`,
 };
 // vite.config: resolve.extensions = [".web.tsx", ".web.ts", ".web.jsx", ".web.js", ".tsx", ".ts", ".jsx", ".js", ".json"]
 //              resolve.alias = { "react-native": "react-native-web" }
@@ -166,7 +165,7 @@ config.resolver.assetExts.push("wasm", "data");
 // react-native-web alias + .web resolution are Expo web defaults.
 ```
 
-Then serve the three files from a known path — copy them to the app's `public/` — and set `assetBaseUrl` to that directory. Metro's asset pipeline for arbitrary imported binaries is less flexible than webpack's or Vite's, so `assetBaseUrl` is the most reliable route there.
+Then serve the `wasm/` files (including `Roboto-*.ttf`) from a known path — copy them to the app's `public/` — and set `assetBaseUrl` to that directory. Metro's asset pipeline for arbitrary imported binaries is less flexible than webpack's or Vite's, so `assetBaseUrl` is the most reliable route there.
 
 The glue is fetched at runtime rather than bundled, and on Metro it has to be:
 a dynamic `import()` with a non-literal specifier is rejected at build time, and
@@ -176,7 +175,8 @@ therefore reaches it through an indirection no bundler parses, so an Expo web
 app builds without any configuration beyond the two lines above.
 
 **That indirection needs `unsafe-eval`.** Under a strict Content-Security-Policy,
-pass `importGlue` instead and let your own bundler resolve the module:
+pass `importGlue` instead. The snippet below is for Vite; it does not work on
+Metro, which rejects a non-literal `import()`.
 
 ```js
 import glueUrl from "@reactvision/viro-web-renderer/wasm/viro-web.js?url";
@@ -225,7 +225,7 @@ const renderer = await ViroWebRenderer.create({ canvas });
 const session = new ViroArSession({
   sceneApi: renderer.scene,
   detectPlanes: true,
-  hideContentWhenLost: true,         // default; hides the content after ~0.25 s without a pose
+  hideContentWhenLost: true,         // default; hides the content after 15 frames without a pose
   onStatus: (state, quality, detail) => {/* 1 Unavailable / 2 Limited / 3 Normal, debounced out of Normal; detail: { confidence, reason } */},
   onAnchorsUpdated: (planes) => {/* ArPlaneAnchor[] in Y-up world space */},
   onError: (err) => {/* shown to the user */},
@@ -242,7 +242,7 @@ Through the bridge, `ViroARSceneNavigator` uses this bundled engine by default; 
 
 `requestDeviceMotionPermission()` is exported to request iOS Safari's DeviceMotion permission from a tap. It asks for DeviceOrientation permission in the same tap; without orientation the engine falls back to the accelerometer's up.
 
-When tracking is lost, the session hides the scene's content after about a quarter second and shows it again with the first fresh pose; the camera feed keeps drawing. Pass `hideContentWhenLost: false` to keep drawing the content from the last pose.
+When tracking is lost, the session hides the scene's content after 15 camera frames without a pose (about half a second at 30 fps) and shows it again with the first fresh pose; the camera feed keeps drawing. Pass `hideContentWhenLost: false` to keep drawing the content from the last pose.
 
 ### What the tracking state does and does not tell you
 
@@ -250,7 +250,7 @@ When tracking is lost, the session hides the scene's content after about a quart
 
 Two more things worth knowing before you rely on a number:
 
-- **`ArPlaneAnchor.width`/`height` are a bounding box.** tinyvio detects a boundary polygon; the C API carries only a centre and two extents, so the polygon is reduced on the way here. The box is never smaller than the surface and on a room-sized floor can be noticeably larger — fine for placing an object on, misleading if you draw it.
+- **`ArPlaneAnchor.width`/`height` are a bounding box.** The boundary tinyvio detects comes in `polygon` when present ([x, z] pairs in the plane's local frame). The box is never smaller than the surface and on a room-sized floor can be noticeably larger — fine for placing an object on, misleading if you draw it, so draw the polygon.
 - **Five of the eight `SlamTuning` knobs do nothing.** tinyvio is keyframe-and-bundle-adjustment rather than a filter, so the IMU noise densities have no counterpart and are accepted and ignored; `lostRecovery` is not read at all. `fastThreshold`, `lostThreshold` and `lostGrace` do take effect. The fields stay because the C API has them, and each is annotated in the type.
 
 Supplying real `intrinsics` matters more than any of the tuning. Without them the session falls back to a measured guess (`f = 0.707 × long axis`), and the frustum, the tracking and the hit test are all built on it.
@@ -312,7 +312,7 @@ python3 -m http.server 8080
 
 ## Licensing
 
-This package is MIT, and so is the bundled tracking engine (tinyvio, also ReactVision's). The renderer binaries statically link libjpeg, FreeType, Bullet, protobuf-lite, zlib, SDL2 and the Emscripten runtime — all permissive, all with their notices in [`THIRD-PARTY-LICENSES.md`](./THIRD-PARTY-LICENSES.md). If you copy the binaries to a CDN, that file is the notice to keep with them.
+This package is MIT, and so is the bundled tracking engine (tinyvio, also ReactVision's). The renderer binaries statically link libjpeg, FreeType, Bullet, protobuf-lite, zlib, SDL2, SDL2_image, libpng and the Emscripten runtime — all permissive, all with their notices in [`THIRD-PARTY-LICENSES.md`](./THIRD-PARTY-LICENSES.md). If you copy the binaries to a CDN, that file is the notice to keep with them.
 
 ## Documentation
 
