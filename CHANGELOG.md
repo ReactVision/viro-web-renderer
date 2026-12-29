@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Models with Draco compressed meshes load (`KHR_draco_mesh_compression`).** `loadModel()` used to resolve false for them. The decoder is in the renderer, which grows by 144 KB (50 KB gzipped); there is no separate file to serve. Its licence is in `THIRD-PARTY-LICENSES.md`.
+
 ## 1.5.2
 
 Built on virocore 3.6.0's web build and the tinyvio engine of 1.5.0, both in this package.
