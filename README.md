@@ -312,7 +312,7 @@ python3 -m http.server 8080
 
 ## Licensing
 
-This package is MIT, and so is the bundled tracking engine (tinyvio, also ReactVision's). The renderer binaries statically link libjpeg, FreeType, Bullet, protobuf-lite, zlib, SDL2, SDL2_image, libpng and the Emscripten runtime — all permissive, all with their notices in [`THIRD-PARTY-LICENSES.md`](./THIRD-PARTY-LICENSES.md). If you copy the binaries to a CDN, that file is the notice to keep with them.
+This package is MIT, and so is the bundled tracking engine (tinyvio, also ReactVision's). The renderer binaries statically link libjpeg, Draco, FreeType, Bullet, protobuf-lite, zlib, SDL2, SDL2_image, libpng and the Emscripten runtime — all permissive, all with their notices in [`THIRD-PARTY-LICENSES.md`](./THIRD-PARTY-LICENSES.md). If you copy the binaries to a CDN, that file is the notice to keep with them.
 
 ## Documentation
 
