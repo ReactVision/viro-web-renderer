@@ -1,5 +1,23 @@
 # Release Notes
 
+## Unreleased
+
+**Models with Draco compressed meshes load, a chroma key's range can be set, and textures on spheres are no longer mirrored.**
+
+### Added
+
+- **Models with Draco compressed meshes load** (`KHR_draco_mesh_compression`). The decoder is in the renderer, 50 KB more gzipped, with no separate file to serve.
+- **`setMaterialChromaKeyRange`** sets how much a chroma key removes and how soft its edge is.
+
+### Fixed
+
+- **A texture on a sphere that faces outward is no longer mirrored** (`createSphere`, `createSphereEx`).
+
+### Check when upgrading
+
+- **Copy the whole `wasm/` folder** again.
+- **If you mirrored a picture to make up for the sphere, stop.** To look at a texture from inside a sphere, create it with `facesOutward` false. 360 backgrounds look the same.
+
 ## 1.5.2
 
 **A geometry whose vertices change keeps bounds that fit them.** Built on virocore 3.6.0's web build.
