@@ -5,6 +5,7 @@
 ### Added
 
 - **Models with Draco compressed meshes load (`KHR_draco_mesh_compression`).** `loadModel()` used to resolve false for them. The decoder is in the renderer, which grows by 144 KB (50 KB gzipped); there is no separate file to serve. Its licence is in `THIRD-PARTY-LICENSES.md`.
+- **How much a chroma key removes can be set (`setMaterialChromaKeyRange`, viro#76).** The threshold and the fade were fixed at 0.1, which is still the default. `supportsChromaKeyRange` is false on an older WASM build.
 
 ### Fixed
 

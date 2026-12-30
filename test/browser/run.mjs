@@ -146,6 +146,24 @@ try {
     }
   }
 
+  // 2d. How much a chroma key removes (viro#76): the same box stays, then goes.
+  if (PNG) {
+    const alphaOf = async (range) => {
+      await page.evaluate((r) => window.viroChecks.chromaKey(r), range);
+      await page.waitForTimeout(300);
+      const png = PNG.sync.read(await page.locator("#c").screenshot());
+      const i = (png.width * (png.height >> 1) + (png.width >> 1)) * 4;
+      await page.evaluate(() => window.viroChecks.removeKeyed());
+      return [png.data[i], png.data[i + 1], png.data[i + 2]];
+    };
+    const [kept, gone] = [await alphaOf(null), await alphaOf([0.6, 0.1])];
+    const [tight, back] = [await alphaOf([0.05, 0.01]), await alphaOf([2, 0.1])];
+    const differs = (a, b) => Math.max(...a.map((v, k) => Math.abs(v - b[k]))) > 60;
+    check(differs(kept, gone) && differs(tight, back) && !differs(gone, back),
+      "a wider chroma key range removes a color the default keeps",
+      `default ${kept} wide ${gone} tight ${tight} widest ${back}`);
+  }
+
   // 3. The heap grows: 320 MB of held textures, past the old fixed 256 MB.
   const grew = await page.evaluate(() => {
     try { return { n: window.viroChecks.allocate(20, 16) }; } catch (e) { return { error: String(e) }; }
