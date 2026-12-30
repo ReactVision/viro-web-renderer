@@ -74,6 +74,25 @@ window.viroChecks = {
     return { created: true, first, second };
   },
 };
+// A sphere whose picture is red then blue, twice around: red is on the left of
+// blue wherever it is read the right way round. Seen from outside, or from its center.
+window.viroChecks.sphere = (facesOutward) => {
+  const w = 256, h = 128, data = new Uint8Array(w * h * 4);
+  for (let i = 0; i < w * h; i++) {
+    const red = (i % w) % (w / 2) < w / 4;
+    data.set([red ? 255 : 0, 0, red ? 0 : 255, 255], i * 4);
+  }
+  const node = scene.createNode();
+  const geo = scene.createSphereEx(facesOutward ? 0.5 : 1, 20, 20, facesOutward);
+  const mat = scene.createMaterial();
+  scene.setMaterialLightingModel(mat, ViroLightingModel.Constant);
+  scene.setMaterialTexture(mat, ViroTextureChannel.Diffuse, scene.createTextureRGBA(data, w, h, true));
+  scene.setGeometryMaterial(geo, mat);
+  scene.setNodeGeometry(node, geo);
+  scene.setNodePosition(node, 0, 0, facesOutward ? -2 : 0);
+  scene.addChildNode(root, node);
+  window.viroChecks.removeSphere = () => scene.removeNodeFromParent(node);
+};
 // The same top-red / bottom-blue image through both texture paths, side by
 // side: the source path must come out the same way up as the byte path, which
 // is the orientation the camera feed has always had.

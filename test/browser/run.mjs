@@ -128,6 +128,24 @@ try {
       `bytes ${JSON.stringify(bytesUp)} source ${JSON.stringify(sourceUp)}`);
   }
 
+  // 2c. A sphere's picture is not mirrored on the side it faces (viro#511).
+  if (PNG) {
+    for (const outward of [true, false]) {
+      await page.evaluate((o) => window.viroChecks.sphere(o), outward);
+      await page.waitForTimeout(300);
+      const png = PNG.sync.read(await page.locator("#c").screenshot());
+      const at = (x) => {
+        const i = (png.width * (png.height >> 1) + Math.round(x * png.width)) * 4;
+        return [png.data[i], png.data[i + 1], png.data[i + 2]];
+      };
+      const [left, right] = [at(0.45), at(0.55)];
+      check(left[0] > 150 && left[2] < 100 && right[2] > 150 && right[0] < 100,
+        `a sphere's texture reads left to right from ${outward ? "outside" : "inside"}`,
+        `left ${left} right ${right}`);
+      await page.evaluate(() => window.viroChecks.removeSphere());
+    }
+  }
+
   // 3. The heap grows: 320 MB of held textures, past the old fixed 256 MB.
   const grew = await page.evaluate(() => {
     try { return { n: window.viroChecks.allocate(20, 16) }; } catch (e) { return { error: String(e) }; }

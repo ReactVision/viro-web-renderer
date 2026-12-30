@@ -6,6 +6,10 @@
 
 - **Models with Draco compressed meshes load (`KHR_draco_mesh_compression`).** `loadModel()` used to resolve false for them. The decoder is in the renderer, which grows by 144 KB (50 KB gzipped); there is no separate file to serve. Its licence is in `THIRD-PARTY-LICENSES.md`.
 
+### Fixed
+
+- **A texture on a sphere that faces outward is no longer mirrored (`createSphere`, `createSphereEx`).** It was laid out to be read from inside, so a globe showed its continents reversed. An app that mirrored its picture to make up for this has to stop, and one that looks at a texture from inside a sphere should create it with `facesOutward` false. Spheres that already do, and 360 backgrounds, look the same.
+
 ## 1.5.2
 
 Built on virocore 3.6.0's web build and the tinyvio engine of 1.5.0, both in this package.
