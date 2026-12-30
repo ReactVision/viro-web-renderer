@@ -755,6 +755,14 @@ export class ViroSceneApi {
   setMaterialChromaKey(material: ViroHandle, color: { r: number; g: number; b: number } | null): void {
     this.m.viroSetMaterialChromaKey?.(material, color !== null, color?.r ?? 0, color?.g ?? 1, color?.b ?? 0);
   }
+  /** False on a WASM build from before setMaterialChromaKeyRange. */
+  get supportsChromaKeyRange(): boolean {
+    return typeof this.m.viroSetMaterialChromaKeyRange === "function";
+  }
+  /** How near a color must be to the key to disappear, and how much further it keeps fading (both 0.1 by default). */
+  setMaterialChromaKeyRange(material: ViroHandle, threshold: number, smoothing: number): void {
+    this.m.viroSetMaterialChromaKeyRange?.(material, threshold, smoothing);
+  }
   // shaderCode should already have any `uniforms` declarations prepended
   // (uniforms + "\n" + body) — the caller owns that concatenation, same as
   // MaterialManager.java::parseShaderModifiers on Android.

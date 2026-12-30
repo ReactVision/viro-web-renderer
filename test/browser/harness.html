@@ -93,6 +93,15 @@ window.viroChecks.sphere = (facesOutward) => {
   scene.addChildNode(root, node);
   window.viroChecks.removeSphere = () => scene.removeNodeFromParent(node);
 };
+// A white background, and in front a box whose color is 0.17 from the green key: with
+// the range given, or with the default one when null.
+window.viroChecks.chromaKey = (range) => {
+  const b = box(0, 0, -3, 1);
+  scene.setMaterialDiffuseColor(b.mat, 0.5, 0.8, 0.5, 1);
+  scene.setMaterialChromaKey(b.mat, { r: 0, g: 1, b: 0 });
+  if (range) scene.setMaterialChromaKeyRange(b.mat, range[0], range[1]);
+  window.viroChecks.removeKeyed = () => scene.removeNodeFromParent(b.node);
+};
 // The same top-red / bottom-blue image through both texture paths, side by
 // side: the source path must come out the same way up as the byte path, which
 // is the orientation the camera feed has always had.
